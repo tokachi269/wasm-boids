@@ -1740,9 +1740,9 @@ const toHex = (colorStr) => parseInt(colorStr.replace("#", "0x"), 16);
 // 海中の媒質設定。距離の指数で光が失われ、視線に沿って散乱光が積み上がる。
 // 天球もこの設定で塗るので、無限遠の色の定義はここだけになる。
 const heightFogConfig = {
-  color: new THREE.Color('#18355a'), // 水面を水平に見たときの水の色
+  color: new THREE.Color('#1f416d'), // 水面を水平に見たときの水の色
   extinction: new THREE.Vector3(0.044, 0.026, 0.014), // world unit あたりの消散係数
-  verticalContrast: 0.95, // 見上げと見下ろしの明暗差（消散係数に対する比）
+  verticalContrast: 0.7, // 見上げと見下ろしの明暗差（消散係数に対する比）
   sunFalloff: new THREE.Vector3(0.004, 0.0018, 0.0007), // 深さ方向の光の減衰
   sunGlow: 0.25, // 太陽を正面に見たときの散乱光の上乗せ
   surfaceLevel: OCEAN_SURFACE_LEVEL,
