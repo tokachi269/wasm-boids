@@ -147,24 +147,9 @@
                       天球を表示
                     </label>
                     <div class="setting-row compact-setting-row">
-                      <label>天球・水面色:</label>
-                      <input type="color" v-model="fogTuning.skyHighlight" />
-                      <input class="color-value-input" v-model="fogTuning.skyHighlight" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>天球・中層色:</label>
-                      <input type="color" v-model="fogTuning.skyBlue" />
-                      <input class="color-value-input" v-model="fogTuning.skyBlue" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>天球・深部色:</label>
-                      <input type="color" v-model="fogTuning.deepBlue" />
-                      <input class="color-value-input" v-model="fogTuning.deepBlue" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>天球追従:</label>
-                      <input type="range" min="0" max="1" step="0.05" v-model.number="fogTuning.skyFollow" />
-                      <input class="value-input" type="number" step="0.05" v-model.number="fogTuning.skyFollow" />
+                      <label>水の色:</label>
+                      <input type="color" v-model="fogTuning.color" />
+                      <input class="color-value-input" v-model="fogTuning.color" />
                     </div>
                     <div class="fog-vector-group">
                       <span>消散係数 RGB</span>
@@ -328,7 +313,11 @@ import Settings from "./components/Settings.vue";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
 import { BoidInstancing } from "./rendering/BoidInstancing.js";
 import { FogPipeline } from "./rendering/FogPipeline.js";
-import { OCEAN_SUN_DIRECTION, OceanSurface } from "./rendering/OceanBackdrop.js";
+import {
+  OCEAN_SURFACE_GLSL,
+  OCEAN_SUN_DIRECTION,
+  OceanSurface,
+} from "./rendering/OceanBackdrop.js";
 import { ParticleField } from "./rendering/ParticleField.js";
 import {
   UNDERWATER_MEDIUM_GLSL,
@@ -655,7 +644,6 @@ let ambientLight = null; // 環境光。非永続の照明調整UIから更新�
 let groundMesh = null; // 地面メッシュの参照
 let oceanSphere = null; // 背景天球。Fog調整時の比較用に表示を切り替える
 let oceanSurface = null; // 天球の上側に重ねる水面の揺らぎ
-let oceanGradientTexture = null; // 無限遠の色。天球と媒質の散乱光が共有する
 let underwaterEnvMap = null; // 海中スペキュラ用 PMREM 環境マップ
 
 /*
@@ -1265,10 +1253,8 @@ function disposeRendererAndPipeline() {
 
   if (oceanSphere) {
     oceanSphere.geometry.dispose();
-    oceanSphere.material.map.dispose();
     oceanSphere.material.dispose();
     oceanSphere = null;
-    oceanGradientTexture = null;
   }
 
   oceanSurface?.dispose();
@@ -1732,10 +1718,9 @@ let instancedMeshLow = null;
 
 // 海中シーンの色味をまとめて管理する定数群
 const OCEAN_GROUND_LEVEL = -9;
+const OCEAN_SURFACE_LEVEL = 100; // 水面の高さ。水面の波の見え方だけが使う
+const OCEAN_DRAW_DISTANCE = 800; // 天球の半径。ここで水が終わる
 const OCEAN_COLORS = {
-  SKY_HIGHLIGHT: "#6ac8e0",   // 水面側（少しくぐもった青白）
-  SKY_BLUE: "#0574a8",        // 中層の濃い海の青
-  DEEP_BLUE: "#031c4d",       // 深い濃紺
   SEAFLOOR: "#3d5a4a",        // 海底：海藻や泥を帯びた緑灰色
   AMBIENT_LIGHT: "#3a4e5e",   // 低彩度の青灰色（影に青みが出すぎない）
   SUN_LIGHT: "#b8dff4",       // 水中を透過した青白いカスティック光
@@ -1748,22 +1733,18 @@ const OCEAN_COLORS = {
 const toHex = (colorStr) => parseInt(colorStr.replace("#", "0x"), 16);
 
 // 海中の媒質設定。距離の指数で光が失われ、視線に沿って散乱光が積み上がる。
-// 散乱光の色は天球のグラデーションから引くため、ここには持たない。
+// 天球もこの設定で塗るので、無限遠の色の定義はここだけになる。
 const heightFogConfig = {
-  surfaceLevel: 100.0, // 水面の高さ
+  color: new THREE.Color('#0e4a6b'), // y=0 を水平に見たときの水の色
   extinction: new THREE.Vector3(0.044, 0.026, 0.014), // world unit あたりの消散係数
-  depthLightAttenuation: new THREE.Vector3(0.004, 0.0018, 0.0007), // 深さ方向の光の減衰
+  depthLightAttenuation: new THREE.Vector3(0.04, 0.024, 0.0125), // 深さ方向の光の減衰
   sunGlow: 0.25, // 太陽を正面に見たときの散乱光の上乗せ
-  skyFollow: 0.55, // 散乱光が天球の上下差へ追従する割合
 };
 
 const fogVectorAxes = ['x', 'y', 'z'];
 
 const initialFogTuning = Object.freeze({
-  skyFollow: heightFogConfig.skyFollow,
-  skyHighlight: OCEAN_COLORS.SKY_HIGHLIGHT,
-  skyBlue: OCEAN_COLORS.SKY_BLUE,
-  deepBlue: OCEAN_COLORS.DEEP_BLUE,
+  color: `#${heightFogConfig.color.getHexString()}`,
   extinction: Object.freeze({
     x: heightFogConfig.extinction.x,
     y: heightFogConfig.extinction.y,
@@ -1799,8 +1780,7 @@ function tuningVector3(value) {
 function currentFogTuningConfig() {
   return {
     ...heightFogConfig,
-    backdrop: oceanGradientTexture,
-    skyFollow: Number(fogTuning.skyFollow),
+    color: new THREE.Color(fogTuning.color),
     extinction: tuningVector3(fogTuning.extinction),
     depthLightAttenuation: tuningVector3(fogTuning.depthLightAttenuation),
   };
@@ -1820,9 +1800,10 @@ function applyFogTuning() {
     debugControls.enableFogPipeline ? config : { ...config, ...CLEAR_MEDIUM },
   );
 
+  // 天球は無限遠の色そのものなので、媒質を切っても素の設定で塗り続ける。
   if (oceanSphere) {
     oceanSphere.visible = fogTuning.showOceanSphere;
-    updateOceanSphereGradient(oceanSphere.material?.map, fogTuning);
+    updateGroundUnderwaterMedium(oceanSphere.material, config);
   }
 }
 
@@ -1914,64 +1895,76 @@ function createUnderWaterEnvMap(rendererRef) {
 function createOceanSphere() {
   if (!scene) return null;
 
-  // 上層→深層のグラデーションで海中の空気感を演出
-  const canvas = document.createElement("canvas");
-  const context = canvas.getContext("2d");
-  canvas.width = 512;
-  canvas.height = 512;
-
-  const texture = oceanGradientTexture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.generateMipmaps = false;
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  updateOceanSphereGradient(texture, fogTuning);
-
-  const sphereGeo = new THREE.SphereGeometry(300, 32, 32);
-  const sphereMat = new THREE.MeshBasicMaterial({
-    map: texture,
-    side: THREE.BackSide,
-    fog: false,
-    // 8bit CanvasTexture の緩い色変化で見える帯を微小ディザで崩す。
-    dithering: true,
-    // 天球は背景色だけを描く。深度を書かせると水中パスが天球上の
-    // surfaceLevelを実在する海面として拾い、水平な境界線を作ってしまう。
-    depthWrite: false,
-  });
-
   oceanSurface = new OceanSurface({
     lowDetail: useLowSpecPreset,
-    surfaceLevel: heightFogConfig.surfaceLevel,
+    surfaceLevel: OCEAN_SURFACE_LEVEL,
     groundLevel: OCEAN_GROUND_LEVEL,
   });
-  oceanSurface.patch(sphereMat);
+
+  const sphereGeo = new THREE.SphereGeometry(OCEAN_DRAW_DISTANCE, 32, 32);
+  const sphereMat = new THREE.MeshBasicMaterial({
+    side: THREE.BackSide,
+    fog: false,
+    // 緩い色変化で見える帯を微小ディザで崩す。
+    dithering: true,
+    // 天球は背景色だけを描く。深度を書かせると水中パスが天球を
+    // 実在する面として拾い、水平な境界線を作ってしまう。
+    depthWrite: false,
+  });
+  applyUnderwaterBackdropToSphereMaterial(sphereMat);
 
   const oceanSphere = new THREE.Mesh(sphereGeo, sphereMat);
   scene.add(oceanSphere);
   return oceanSphere;
 }
 
-function updateOceanSphereGradient(texture, colors) {
-  const canvas = texture?.image;
-  const context = canvas?.getContext?.('2d');
-  if (!canvas || !context) {
-    return;
-  }
+/**
+ * 天球は手描きのグラデーションではなく、媒質が決める無限遠の色で塗る。
+ * 物体へ掛かる散乱光と同じ式なので、Planeの端でも描画距離の外でも
+ * 別の色が隣り合わず、境目も折れ目も出ない。
+ */
+function applyUnderwaterBackdropToSphereMaterial(material) {
+  const uniforms = {
+    ...createUnderwaterMediumUniforms(currentFogTuningConfig()),
+    ...oceanSurface.uniforms,
+  };
+  material.userData.underwaterMediumUniforms = uniforms;
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
 
-  const signature = [colors.skyHighlight, colors.skyBlue, colors.deepBlue].join('|');
-  if (texture.userData.oceanGradientSignature === signature) {
-    return;
-  }
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 vBackdropWorldPosition;'
+      )
+      .replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nvBackdropWorldPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+      );
 
-  const gradient = context.createLinearGradient(0, 0, 0, canvas.height);
-  gradient.addColorStop(0, colors.skyHighlight);
-  gradient.addColorStop(0.15, colors.skyBlue);
-  gradient.addColorStop(0.5, colors.deepBlue);
-  gradient.addColorStop(1, '#051535');
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  texture.userData.oceanGradientSignature = signature;
-  texture.needsUpdate = true;
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vBackdropWorldPosition;
+${UNDERWATER_MEDIUM_GLSL}
+${OCEAN_SURFACE_GLSL}`
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `vec3 backdropToEye = vBackdropWorldPosition - cameraPosition;
+float backdropDistance = length(backdropToEye);
+vec3 backdropRay = backdropToEye / max(backdropDistance, 1e-5);
+vec3 backdrop = underwaterVeil(backdropRay, cameraPosition.y, backdropDistance);
+// 水面の波は媒質が決めた色の明度だけを動かす。
+gl_FragColor = vec4(
+  backdrop * clamp(1.0 + oceanSurfaceVariation(backdropRay), 0.78, 1.5),
+  1.0
+);`
+      );
+  };
+  material.customProgramCacheKey = () => 'ocean-backdrop';
+  material.needsUpdate = true;
 }
 
 function createFadeOutGroundMaterial() {
@@ -2037,7 +2030,7 @@ gl_FragColor.rgb = underwaterMedium(
   gl_FragColor.rgb,
   groundToEye / max(groundDistance, 1e-5),
   groundDistance,
-  cameraPosition.y - uMediumSurfaceLevel
+  cameraPosition.y
 );`
       );
   };

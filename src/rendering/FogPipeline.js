@@ -245,10 +245,10 @@ ${UNDERWATER_MEDIUM_GLSL}
 
       float viewDistance = length(viewPos.xyz);
       vec3 ray = mat3(cameraMatrixWorld) * (viewPos.xyz / max(viewDistance, 1e-5));
-      float eyeHeight = cameraMatrixWorld[3][1] - uMediumSurfaceLevel;
+      float eyeY = cameraMatrixWorld[3][1];
 
       gl_FragColor = vec4(
-        underwaterMedium(baseColor.rgb, ray, viewDistance, eyeHeight),
+        underwaterMedium(baseColor.rgb, ray, viewDistance, eyeY),
         baseColor.a
       );
     }

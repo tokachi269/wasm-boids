@@ -55,8 +55,7 @@ const fullscreenVertex = /* glsl */`
   }
 `;
 
-const surfaceFragment = /* glsl */`
-  varying vec3 vOceanWorldPosition;
+export const OCEAN_SURFACE_GLSL = /* glsl */`
   uniform sampler2D uOceanWaves;
   uniform vec3 uOceanSun;
   uniform float uOceanLevel;
@@ -97,14 +96,11 @@ const surfaceFragment = /* glsl */`
     return sum * stepSize * greenScatter * 6.0 * .54 * phase;
   }
 
-  // 水面を透かして見える明度の変動。グラデーションの色はそのまま使い、
-  // 明度だけを動かすので天球のパレットと端の色は変わらない。
-  // 波が消える境界はSnell窓（water->air の全反射）が決め、
-  // 天球テクスチャのどのバンドに当たるかには依存しない。
-  float oceanSurfaceVariation() {
+  // 水面を透かして見える明度の変動。媒質が決めた色の明度だけを動かすので、
+  // 無限遠の色の定義はひとつのままで、ここでは色相を足さない。
+  // 波が消える境界はSnell窓（water->air の全反射）だけが決める。
+  float oceanSurfaceVariation(vec3 ray) {
     if (cameraPosition.y >= uOceanLevel) return 0.0;
-
-    vec3 ray = normalize(vOceanWorldPosition - cameraPosition);
     if (ray.y <= 0.0) return 0.0;
     vec3 eye = (cameraPosition - vec3(0.0, uOceanLevel, 0.0)) * uOceanMetresPerUnit;
     float distanceToSurface = -eye.y / ray.y;
@@ -126,7 +122,7 @@ const surfaceFragment = /* glsl */`
     float ripple = clamp(1.0 + 1.5 * (.6 * slope.x - .8 * slope.y), .55, 1.6) - 1.0;
     float reach = 1.0 - smoothstep(180.0, 260.0, distanceToSurface);
 
-    // 元の天球は上側がなめらかな光だったので、波は陰影を添える程度に留める。
+    // 水面は上側がなめらかな光なので、波は陰影を添える程度に留める。
     return (ripple * .5 * window * (1.0 - fresnel)
           + shaftContrast(eye, ray, distanceToSurface)) * reach;
   }
@@ -162,21 +158,6 @@ export class OceanSurface {
     });
     this.waveQuad = new FullScreenQuad(this.waveMaterial);
     this.waveTime = null;
-  }
-
-  patch(material) {
-    material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, this.uniforms);
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vOceanWorldPosition;')
-        .replace('#include <project_vertex>', `#include <project_vertex>
-          vOceanWorldPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${surfaceFragment}`)
-        .replace('#include <map_fragment>', `#include <map_fragment>
-          diffuseColor.rgb *= clamp(1.0 + oceanSurfaceVariation(), 0.78, 1.5);`);
-    };
-    material.customProgramCacheKey = () => 'ocean-surface-gradient';
   }
 
   renderWaves(renderer, time) {
