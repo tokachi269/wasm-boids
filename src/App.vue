@@ -147,11 +147,6 @@
                       天球を表示
                     </label>
                     <div class="setting-row compact-setting-row">
-                      <label>Fog色:</label>
-                      <input type="color" v-model="fogTuning.color" />
-                      <input class="color-value-input" v-model="fogTuning.color" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
                       <label>天球・水面色:</label>
                       <input type="color" v-model="fogTuning.skyHighlight" />
                       <input class="color-value-input" v-model="fogTuning.skyHighlight" />
@@ -166,40 +161,9 @@
                       <input type="color" v-model="fogTuning.deepBlue" />
                       <input class="color-value-input" v-model="fogTuning.deepBlue" />
                     </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>開始距離:</label>
-                      <input type="range" min="0" max="10" step="0.1" v-model.number="fogTuning.distanceStart" />
-                      <input class="value-input" type="number" step="0.1" v-model.number="fogTuning.distanceStart" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>最大距離:</label>
-                      <input type="range" min="2" max="50" step="0.5" v-model.number="fogTuning.distanceEnd" />
-                      <input class="value-input" type="number" step="0.5" v-model.number="fogTuning.distanceEnd" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>距離カーブ:</label>
-                      <input type="range" min="0.1" max="2" step="0.05" v-model.number="fogTuning.distanceExponent" />
-                      <input class="value-input" type="number" step="0.05" v-model.number="fogTuning.distanceExponent" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>最大濃度:</label>
-                      <input type="range" min="0" max="1" step="0.01" v-model.number="fogTuning.maxOpacity" />
-                      <input class="value-input" type="number" step="0.01" v-model.number="fogTuning.maxOpacity" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>深度係数:</label>
-                      <input type="range" min="0" max="0.15" step="0.002" v-model.number="fogTuning.heightFalloff" />
-                      <input class="value-input" type="number" step="0.002" v-model.number="fogTuning.heightFalloff" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>直接光減衰 RGB:</label>
-                      <input type="color" v-model="fogTuning.directAttenuationColor" />
-                      <input class="color-value-input" v-model="fogTuning.directAttenuationColor" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>散乱増加 RGB:</label>
-                      <input type="color" v-model="fogTuning.backscatterAttenuationColor" />
-                      <input class="color-value-input" v-model="fogTuning.backscatterAttenuationColor" />
+                    <div class="fog-vector-group">
+                      <span>消散係数 RGB</span>
+                      <input v-for="axis in fogVectorAxes" :key="`extinction-${axis}`" class="vector-value-input" type="number" min="0" step="0.001" v-model.number="fogTuning.extinction[axis]" :aria-label="`消散係数 ${axis.toUpperCase()}`" />
                     </div>
                     <div class="fog-vector-group">
                       <span>深度光減衰 RGB</span>
@@ -361,6 +325,16 @@ import { BoidInstancing } from "./rendering/BoidInstancing.js";
 import { FogPipeline } from "./rendering/FogPipeline.js";
 import { OCEAN_SUN_DIRECTION, OceanSurface } from "./rendering/OceanBackdrop.js";
 import { ParticleField } from "./rendering/ParticleField.js";
+import {
+  UNDERWATER_MEDIUM_GLSL,
+  createUnderwaterMediumUniforms,
+  updateUnderwaterMediumUniforms,
+} from "./rendering/UnderwaterMedium.js";
+import {
+  createUnderwaterSunVariation,
+  patchUnderwaterSunVariationMaterial,
+  setUnderwaterSunDirection,
+} from "./rendering/UnderwaterSunVariation.js";
 import { WasmtimeBridge } from "./simulation/WasmtimeBridge.js";
 import { createFlockSettingsStore } from "./state/FlockSettingsStore.js";
 import {
@@ -448,6 +422,17 @@ function fetchTreeStructure() {
 const deviceProfile = detectDeviceProfile();
 const useLowSpecPreset =
   deviceProfile.isMobile || deviceProfile.hasIntegratedGpu;
+// 水面で屈折した光の揺らぎ。ambient / environment / 媒質は変えず、
+// 太陽の直接光だけを動かす。地面は近くで広く映るので、
+// 斑に見えないよう細かいスケールと弱い振幅にする。
+const underwaterSunVariation = createUnderwaterSunVariation({
+  surfaceLevel: 55,
+  worldScale: 1.1,
+  strength: 0.3,
+  detailStrength: 0.22,
+  speed: 20.0,
+  detailEnabled: !useLowSpecPreset,
+});
 
 // 高DPI（devicePixelRatio>1）をそのまま使うと、ピクセル塗りつぶしが増えて
 // GPU/ポストプロセスがボトルネックになりやすい。
@@ -665,6 +650,7 @@ let ambientLight = null; // 環境光。非永続の照明調整UIから更新�
 let groundMesh = null; // 地面メッシュの参照
 let oceanSphere = null; // 背景天球。Fog調整時の比較用に表示を切り替える
 let oceanSurface = null; // 天球の上側に重ねる水面の揺らぎ
+let oceanGradientTexture = null; // 無限遠の色。天球と媒質の散乱光が共有する
 let underwaterEnvMap = null; // 海中スペキュラ用 PMREM 環境マップ
 
 /*
@@ -1277,6 +1263,7 @@ function disposeRendererAndPipeline() {
     oceanSphere.material.map.dispose();
     oceanSphere.material.dispose();
     oceanSphere = null;
+    oceanGradientTexture = null;
   }
 
   oceanSurface?.dispose();
@@ -1554,6 +1541,10 @@ function initThreeJS() {
   dirLight.shadow.intensity = 0.5;
 
   scene.add(dirLight);
+  setUnderwaterSunDirection(
+    underwaterSunVariation,
+    dirLight.position.clone().sub(dirLight.target.position),
+  );
   applyLightingTuning();
   initParticleSystem();
   rebuildFogPipeline();
@@ -1722,6 +1713,7 @@ const tailAnimation = {
 
 const boidInstancing = new BoidInstancing({
   tailAnimation,
+  sunVariation: underwaterSunVariation,
   tripleBufferSize: TRIPLE_BUFFER_SIZE,
   hiddenPosition: HIDDEN_POSITION,
   identityQuaternion: IDENTITY_QUATERNION,
@@ -1750,56 +1742,26 @@ const OCEAN_COLORS = {
 // '#rrggbb' 形式の色を three.js の整数表現に変換
 const toHex = (colorStr) => parseInt(colorStr.replace("#", "0x"), 16);
 
-// 距離と深度で濃さが変わる海中フォグ設定
+// 海中の媒質設定。距離の指数で光が失われ、視線に沿って散乱光が積み上がる。
+// 散乱光の色は天球のグラデーションから引くため、ここには持たない。
 const heightFogConfig = {
-  color: new THREE.Color('#4c626b'), // 距離とともに加わる低彩度のveiling light
-  distanceStart: 0.8,
-  distanceEnd: 26.0,
-  distanceExponent: 0.25, // 距離カーブを少し勾配に
-  distanceControlPoint1: new THREE.Vector2(0.1, 0.25), // 開始側：早めにフォグを踏む
-  distanceControlPoint2: new THREE.Vector2(0.85, 0.92), // 終端側
   surfaceLevel: 100.0, // 水面の高さ
-  heightFalloff: 0.004,
-  heightExponent: 1.2, // 深度カーブを少し勾配に
-  maxOpacity: 0.45,
-  directAttenuation: new THREE.Vector3(0x60 / 255, 0x38 / 255, 0x1f / 255), // UI #60381f。RGB各成分の減衰係数
-  backscatterAttenuation: new THREE.Vector3(0x21 / 255, 0x1a / 255, 0x12 / 255), // UI #211a12
-  depthLightAttenuation: new THREE.Vector3(0.004, 0.0018, 0.0007),
+  extinction: new THREE.Vector3(0.044, 0.026, 0.014), // world unit あたりの消散係数
+  depthLightAttenuation: new THREE.Vector3(0.004, 0.0018, 0.0007), // 深さ方向の光の減衰
+  sunGlow: 0.25, // 太陽を正面に見たときの散乱光の上乗せ
 };
 
 const fogVectorAxes = ['x', 'y', 'z'];
 
-function attenuationVectorToHex(vector) {
-  const component = (value) => Math.round(
-    THREE.MathUtils.clamp(Number(value) || 0, 0, 1) * 255,
-  ).toString(16).padStart(2, '0');
-  return `#${component(vector.x)}${component(vector.y)}${component(vector.z)}`;
-}
-
-function attenuationHexToVector(value, fallback) {
-  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(value));
-  if (!match) {
-    return fallback.clone();
-  }
-  return new THREE.Vector3(
-    parseInt(match[1], 16) / 255,
-    parseInt(match[2], 16) / 255,
-    parseInt(match[3], 16) / 255,
-  );
-}
-
 const initialFogTuning = Object.freeze({
-  color: `#${heightFogConfig.color.getHexString()}`,
   skyHighlight: OCEAN_COLORS.SKY_HIGHLIGHT,
   skyBlue: OCEAN_COLORS.SKY_BLUE,
   deepBlue: OCEAN_COLORS.DEEP_BLUE,
-  distanceStart: heightFogConfig.distanceStart,
-  distanceEnd: heightFogConfig.distanceEnd,
-  distanceExponent: heightFogConfig.distanceExponent,
-  maxOpacity: heightFogConfig.maxOpacity,
-  heightFalloff: heightFogConfig.heightFalloff,
-  directAttenuationColor: attenuationVectorToHex(heightFogConfig.directAttenuation),
-  backscatterAttenuationColor: attenuationVectorToHex(heightFogConfig.backscatterAttenuation),
+  extinction: Object.freeze({
+    x: heightFogConfig.extinction.x,
+    y: heightFogConfig.extinction.y,
+    z: heightFogConfig.extinction.z,
+  }),
   depthLightAttenuation: Object.freeze({
     x: heightFogConfig.depthLightAttenuation.x,
     y: heightFogConfig.depthLightAttenuation.y,
@@ -1811,6 +1773,7 @@ function copyInitialFogTuning() {
   return {
     ...initialFogTuning,
     showOceanSphere: true,
+    extinction: { ...initialFogTuning.extinction },
     depthLightAttenuation: { ...initialFogTuning.depthLightAttenuation },
   };
 }
@@ -1829,30 +1792,24 @@ function tuningVector3(value) {
 function currentFogTuningConfig() {
   return {
     ...heightFogConfig,
-    color: new THREE.Color(fogTuning.color),
-    distanceStart: Number(fogTuning.distanceStart),
-    distanceEnd: Number(fogTuning.distanceEnd),
-    distanceExponent: Number(fogTuning.distanceExponent),
-    maxOpacity: Number(fogTuning.maxOpacity),
-    heightFalloff: Number(fogTuning.heightFalloff),
-    directAttenuation: attenuationHexToVector(
-      fogTuning.directAttenuationColor,
-      heightFogConfig.directAttenuation,
-    ),
-    backscatterAttenuation: attenuationHexToVector(
-      fogTuning.backscatterAttenuationColor,
-      heightFogConfig.backscatterAttenuation,
-    ),
+    backdrop: oceanGradientTexture,
+    extinction: tuningVector3(fogTuning.extinction),
     depthLightAttenuation: tuningVector3(fogTuning.depthLightAttenuation),
   };
 }
+
+// 係数を0にすると減衰も散乱も消え、素の色がそのまま残る。
+const CLEAR_MEDIUM = Object.freeze({
+  extinction: new THREE.Vector3(),
+  depthLightAttenuation: new THREE.Vector3(),
+});
 
 function applyFogTuning() {
   const config = currentFogTuningConfig();
   fogPipeline?.updateConfig(config);
   updateGroundUnderwaterMedium(
     groundMesh?.material,
-    debugControls.enableFogPipeline ? config : { ...config, maxOpacity: 0 },
+    debugControls.enableFogPipeline ? config : { ...config, ...CLEAR_MEDIUM },
   );
 
   if (oceanSphere) {
@@ -1955,7 +1912,7 @@ function createOceanSphere() {
   canvas.width = 512;
   canvas.height = 512;
 
-  const texture = new THREE.CanvasTexture(canvas);
+  const texture = oceanGradientTexture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.generateMipmaps = false;
   texture.minFilter = THREE.LinearFilter;
@@ -2031,28 +1988,17 @@ function createFadeOutGroundMaterial() {
 
   material.roughness = 0.92;
   material.metalness = 0.0;
-  applyUnderwaterMediumToGroundMaterial(material, heightFogConfig);
+  applyUnderwaterMediumToGroundMaterial(material, currentFogTuningConfig());
+  patchUnderwaterSunVariationMaterial(material, underwaterSunVariation);
   return material;
 }
 
 /**
  * 半透明の海底は画面全体のdepth-based passでは正しく扱えないため、
- * 不透明物と同じ吸収/backscatterをマテリアル側で適用する。
+ * 不透明物と同じ媒質をマテリアル側で適用する。
  */
 function applyUnderwaterMediumToGroundMaterial(material, config) {
-  const uniforms = {
-    uGroundFogColor: { value: config.color.clone() },
-    uGroundDirectAttenuation: { value: config.directAttenuation.clone() },
-    uGroundBackscatterAttenuation: { value: config.backscatterAttenuation.clone() },
-    uGroundDepthLightAttenuation: { value: config.depthLightAttenuation.clone() },
-    uGroundDistanceStart: { value: config.distanceStart },
-    uGroundDistanceEnd: { value: config.distanceEnd },
-    uGroundDistanceExponent: { value: config.distanceExponent },
-    uGroundSurfaceLevel: { value: config.surfaceLevel },
-    uGroundHeightFalloff: { value: config.heightFalloff },
-    uGroundHeightExponent: { value: config.heightExponent },
-    uGroundMaxOpacity: { value: config.maxOpacity },
-  };
+  const uniforms = createUnderwaterMediumUniforms(config);
   material.userData.underwaterMediumUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -2060,84 +2006,34 @@ function applyUnderwaterMediumToGroundMaterial(material, config) {
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying float vGroundWorldY;'
+        '#include <common>\nvarying vec3 vGroundWorldPosition;'
       )
       .replace(
         '#include <project_vertex>',
-        '#include <project_vertex>\nvGroundWorldY = (modelMatrix * vec4(transformed, 1.0)).y;'
+        '#include <project_vertex>\nvGroundWorldPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;'
       );
 
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-varying float vGroundWorldY;
-uniform vec3 uGroundFogColor;
-uniform vec3 uGroundDirectAttenuation;
-uniform vec3 uGroundBackscatterAttenuation;
-uniform vec3 uGroundDepthLightAttenuation;
-uniform float uGroundDistanceStart;
-uniform float uGroundDistanceEnd;
-uniform float uGroundDistanceExponent;
-uniform float uGroundSurfaceLevel;
-uniform float uGroundHeightFalloff;
-uniform float uGroundHeightExponent;
-uniform float uGroundMaxOpacity;`
+varying vec3 vGroundWorldPosition;
+${UNDERWATER_MEDIUM_GLSL}`
       )
       .replace(
         '#include <opaque_fragment>',
         `#include <opaque_fragment>
-float groundViewDistance = length(vViewPosition);
-float groundDistanceNorm = clamp(
-  (groundViewDistance - uGroundDistanceStart) /
-    max(uGroundDistanceEnd - uGroundDistanceStart, 1e-5),
-  0.0,
-  1.0
-);
-float groundDistanceFog = pow(
-  smoothstep(0.0, 1.0, groundDistanceNorm),
-  uGroundDistanceExponent
-);
-float groundDepthBelowSurface = max(uGroundSurfaceLevel - vGroundWorldY, 0.0);
-float groundHeightFactor = 1.0 - exp(
-  -groundDepthBelowSurface * uGroundHeightFalloff
-);
-groundHeightFactor = clamp(
-  pow(groundHeightFactor, uGroundHeightExponent),
-  0.0,
-  1.0
-);
-float groundHeightDistanceFade = smoothstep(
-  uGroundDistanceStart,
-  uGroundDistanceStart + 10.0,
-  groundViewDistance
-);
-groundHeightFactor *= groundHeightDistanceFade;
-float groundMediumAmount = clamp(
-  groundDistanceFog * groundHeightFactor * uGroundMaxOpacity,
-  0.0,
-  1.0
-);
-float groundOpticalDistance = max(
-  groundViewDistance - uGroundDistanceStart,
-  0.0
-) * groundMediumAmount;
-vec3 groundTransmission = exp(
-  -uGroundDirectAttenuation * groundOpticalDistance
-);
-vec3 groundDepthIllumination = exp(
-  -uGroundDepthLightAttenuation *
-    groundDepthBelowSurface * groundHeightDistanceFade
-);
-vec3 groundScatterBuildUp = 1.0 - exp(
-  -uGroundBackscatterAttenuation * groundOpticalDistance
-);
-gl_FragColor.rgb =
-  gl_FragColor.rgb * groundTransmission * groundDepthIllumination +
-  uGroundFogColor * groundScatterBuildUp * groundMediumAmount;`
+vec3 groundToEye = vGroundWorldPosition - cameraPosition;
+float groundDistance = length(groundToEye);
+gl_FragColor.rgb = underwaterMedium(
+  gl_FragColor.rgb,
+  groundToEye / max(groundDistance, 1e-5),
+  groundDistance,
+  cameraPosition.y - uMediumSurfaceLevel
+);`
       );
   };
-  material.customProgramCacheKey = () => 'ground-underwater-medium-v1';
+  material.customProgramCacheKey = () => 'ground-underwater-medium-v2';
   material.needsUpdate = true;
 }
 
@@ -2146,21 +2042,12 @@ function updateGroundUnderwaterMedium(material, config) {
   if (!uniforms) {
     return;
   }
-  uniforms.uGroundFogColor.value.copy(config.color);
-  uniforms.uGroundDirectAttenuation.value.copy(config.directAttenuation);
-  uniforms.uGroundBackscatterAttenuation.value.copy(config.backscatterAttenuation);
-  uniforms.uGroundDepthLightAttenuation.value.copy(config.depthLightAttenuation);
-  uniforms.uGroundDistanceStart.value = config.distanceStart;
-  uniforms.uGroundDistanceEnd.value = config.distanceEnd;
-  uniforms.uGroundDistanceExponent.value = config.distanceExponent;
-  uniforms.uGroundSurfaceLevel.value = config.surfaceLevel;
-  uniforms.uGroundHeightFalloff.value = config.heightFalloff;
-  uniforms.uGroundHeightExponent.value = config.heightExponent;
-  uniforms.uGroundMaxOpacity.value = config.maxOpacity;
+  updateUnderwaterMediumUniforms(uniforms, config);
 }
 
 function updateInstancingMaterialUniforms(time) {
   boidInstancing.setTailUniformTime(time);
+  underwaterSunVariation.uniforms.uSunVariationTime.value = time;
   particleField?.setTime(time);
 }
 
@@ -2505,6 +2392,10 @@ function loadBoidModel(callback) {
     vertexColors: false,
     vertexColor: 0xffffff,
   });
+  patchUnderwaterSunVariationMaterial(
+    predatorMaterial,
+    underwaterSunVariation,
+  );
   loader.load(
     `./models/boidModel.glb`, // モデルのパス
     (gltf) => {

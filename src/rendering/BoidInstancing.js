@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyUnderwaterSunVariationToShader } from './UnderwaterSunVariation.js';
 
 /**
  * Boid のインスタンシング描画管理クラス。
@@ -7,7 +8,8 @@ import * as THREE from 'three';
 export class BoidInstancing {
   constructor({
     tailAnimation,
-    tripleBufferSize = 3,        // インスタンス更新に用いるバッファ数（遅延許容量）
+    sunVariation,
+    tripleBufferSize = 3,       // インスタンス更新に用いるバッファ数（遅延許容量）
     hiddenPosition = 1e6,        // 非表示時に退避させる座標
     identityQuaternion = [0, 0, 0, 1], // 非表示時に適用する無回転クォータニオン
     lodNearDistanceSq = 4,       // ハイポリ表示に切り替える距離²（約2m）
@@ -15,6 +17,7 @@ export class BoidInstancing {
     forceLowLod = false,         // 狭い画面では距離に関係なくローポリを使う
   } = {}) {
     this.tailAnimation = tailAnimation;
+    this.sunVariation = sunVariation;
     this.tripleBufferSize = tripleBufferSize;
     this.hiddenPosition = hiddenPosition;
     this.identityQuaternion = identityQuaternion;
@@ -576,6 +579,10 @@ update({
           '#include <project_vertex>',
           `#include <project_vertex>\n#ifdef DEPTH_PACKING\nvec3 tailParams = instanceTailParams;\nif (uTailEnable > 0.5) {\n  float driveRaw = tailParams.z;\n  if (driveRaw > 0.01) {\n    float drive = clamp(driveRaw, 0.0, 1.0);\n    vec3 viewPos = mvPosition.xyz;\n    mat3 normalMatrix3 = mat3(normalMatrix);\n    vec3 right = normalize(normalMatrix3 * uTailRight);\n    vec3 forward = normalize(normalMatrix3 * uTailForward);\n    vec3 up = normalize(normalMatrix3 * uTailUp);\n\n    float localX = dot(viewPos, right);\n    float localY = dot(viewPos, forward);\n    float localZ = dot(viewPos, up);\n\n    float bodyCoord = clamp(aBodyCoord, 0.0, 1.0);\n    float tailWeight = smoothstep(0.0, 0.35, bodyCoord);\n    float speedFactor = clamp(tailParams.x * uTailSpeedScale, 0.0, 2.0);\n\n    float phase = instanceTailPhase + uTailTime * uTailFrequency;\n    float wavePhase = phase + bodyCoord * uTailPhaseStride;\n    vec2 waveSC = sampleSinCos(wavePhase);\n    float wag = waveSC.x * uTailAmplitude * drive;\n    float turnOffset = tailParams.y * uTailTurnStrength * drive;\n    float motion = wag * (0.4 + 0.6 * speedFactor) + turnOffset;\n\n    float tipDamping = 1.0 - smoothstep(0.7, 1.0, bodyCoord) * 0.3;\n    float bendStrength = mix(0.02, 1.0, tailWeight) * tipDamping;\n\n    float bendAngle = motion * bendStrength;\n    vec2 bendSC = sampleSinCos(bendAngle);\n    float s = bendSC.x;\n    float c = bendSC.y;\n    float rotX = localX * c - localY * s;\n    float rotY = localX * s + localY * c;\n\n    float sway = motion * 0.4 * tipDamping;\n    rotX += sway * (0.05 + 0.95 * bodyCoord);\n\n    vec3 rotated = right * rotX + forward * rotY + up * localZ;\n    mvPosition.xyz = rotated;\n    gl_Position = projectionMatrix * mvPosition;\n  }\n}\n#endif`
         );
+
+      if (material.isMeshStandardMaterial && this.sunVariation) {
+        applyUnderwaterSunVariationToShader(shader, this.sunVariation);
+      }
 
       material.userData = {
         ...(material.userData || {}),
