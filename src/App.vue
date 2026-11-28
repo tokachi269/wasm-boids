@@ -1510,13 +1510,16 @@ function initThreeJS() {
 
   // ライト
   ambientLight = new THREE.AmbientLight(
-    toHex(OCEAN_COLORS.AMBIENT_LIGHT),
-    1.1
+    toHex(initialLightingTuning.ambientColor),
+    initialLightingTuning.ambientIntensity
   );
   scene.add(ambientLight);
 
   // 水面を透過した青白い太陽光
-  dirLight = new THREE.DirectionalLight(toHex(OCEAN_COLORS.SUN_LIGHT), 9);
+  dirLight = new THREE.DirectionalLight(
+    toHex(initialLightingTuning.sunColor),
+    initialLightingTuning.sunIntensity
+  );
   // 影カメラの距離は従来どおりとし、入射方向を参照元と合わせる。
   dirLight.position.copy(OCEAN_SUN_DIRECTION).multiplyScalar(Math.hypot(300, 500, 200));
   dirLight.castShadow = true;
@@ -1728,7 +1731,6 @@ const OCEAN_DRAW_DISTANCE = 800; // 天球の半径。ここで水が終わる
 const OCEAN_COLORS = {
   SEAFLOOR: "#3d5a4a",        // 海底：海藻や泥を帯びた緑灰色
   AMBIENT_LIGHT: "#3a4e5e",   // 低彩度の青灰色（影に青みが出すぎない）
-  SUN_LIGHT: "#b8dff4",       // 水中を透過した青白いカスティック光
   SIDE_LIGHT1: "#2a7ba8",     // 水中サイドライト
   SIDE_LIGHT2: "#0c3a52",     // 深部サイドライト
   BOTTOM_LIGHT: "#040e1a",    // 最深部の光
@@ -1742,7 +1744,7 @@ const toHex = (colorStr) => parseInt(colorStr.replace("#", "0x"), 16);
 const heightFogConfig = {
   color: new THREE.Color('#1f416d'), // 水面を水平に見たときの水の色
   extinction: new THREE.Vector3(0.044, 0.026, 0.014), // world unit あたりの消散係数
-  verticalContrast: 0.7, // 見上げと見下ろしの明暗差（消散係数に対する比）
+  verticalContrast: 0.75, // 見上げと見下ろしの明暗差（消散係数に対する比）
   sunFalloff: new THREE.Vector3(0.004, 0.0018, 0.0007), // 深さ方向の光の減衰
   sunGlow: 0.25, // 太陽を正面に見たときの散乱光の上乗せ
   surfaceLevel: OCEAN_SURFACE_LEVEL,
@@ -1820,12 +1822,13 @@ function resetFogTuning() {
   Object.assign(fogTuning, copyInitialFogTuning());
 }
 
+// 照明の既定値。生成時もこの値を使い、同じ意味の定数を二重に持たない。
 const initialLightingTuning = Object.freeze({
-  ambientColor: '#466177',
-  ambientIntensity: 1.85,
-  sunColor: OCEAN_COLORS.SUN_LIGHT,
-  sunIntensity: 5.5,
-  exposure: 1.1,
+  ambientColor: '#6486a2',
+  ambientIntensity: 0.3,
+  sunColor: '#93a9c8',
+  sunIntensity: 12.2,
+  exposure: 1.6,
 });
 const lightingTuning = reactive({ ...initialLightingTuning });
 
