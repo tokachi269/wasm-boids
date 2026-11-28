@@ -301,3 +301,5 @@ GitHub Pagesへの公開には `npm run deploy` を使用します。
 ## ライセンス
 
 [MIT License](LICENSE)
+
+水面の波テクスチャと光の投影は [Abyssal Garden](https://github.com/Noniv/abyssal-garden)（MIT License）を基にしている。全文は [public/licenses/abyssal-garden.txt](public/licenses/abyssal-garden.txt) に同梱している。

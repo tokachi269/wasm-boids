@@ -359,6 +359,7 @@ import Settings from "./components/Settings.vue";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
 import { BoidInstancing } from "./rendering/BoidInstancing.js";
 import { FogPipeline } from "./rendering/FogPipeline.js";
+import { OCEAN_SUN_DIRECTION, OceanSurface } from "./rendering/OceanBackdrop.js";
 import { ParticleField } from "./rendering/ParticleField.js";
 import { WasmtimeBridge } from "./simulation/WasmtimeBridge.js";
 import { createFlockSettingsStore } from "./state/FlockSettingsStore.js";
@@ -663,6 +664,7 @@ let dirLight = null; // ディレクショナルライトの参照
 let ambientLight = null; // 環境光。非永続の照明調整UIから更新する
 let groundMesh = null; // 地面メッシュの参照
 let oceanSphere = null; // 背景天球。Fog調整時の比較用に表示を切り替える
+let oceanSurface = null; // 天球の上側に重ねる水面の揺らぎ
 let underwaterEnvMap = null; // 海中スペキュラ用 PMREM 環境マップ
 
 /*
@@ -1270,6 +1272,16 @@ function disposeRendererAndPipeline() {
     fogPipeline = null;
   }
 
+  if (oceanSphere) {
+    oceanSphere.geometry.dispose();
+    oceanSphere.material.map.dispose();
+    oceanSphere.material.dispose();
+    oceanSphere = null;
+  }
+
+  oceanSurface?.dispose();
+  oceanSurface = null;
+
   if (underwaterEnvMap) {
     underwaterEnvMap.dispose();
     underwaterEnvMap = null;
@@ -1509,7 +1521,7 @@ function initThreeJS() {
   groundMat.depthTest = true;
   groundMesh = new THREE.Mesh(groundGeo, groundMat);
   groundMesh.rotation.x = -Math.PI / 2;
-  groundMesh.position.y = -9;
+  groundMesh.position.y = OCEAN_GROUND_LEVEL;
   groundMesh.receiveShadow = true; // 影を受ける
   scene.add(groundMesh);
 
@@ -1520,9 +1532,10 @@ function initThreeJS() {
   );
   scene.add(ambientLight);
 
-  // 水面を透過した青白いカスティック光（水中の荘厳な輝きを演出）
-  dirLight = new THREE.DirectionalLight(toHex(OCEAN_COLORS.SUN_LIGHT), 9); // 水中カスティック光（穏やか）
-  dirLight.position.set(300, 500, 200); // 高い位置から照らす
+  // 水面を透過した青白い太陽光
+  dirLight = new THREE.DirectionalLight(toHex(OCEAN_COLORS.SUN_LIGHT), 9);
+  // 影カメラの距離は従来どおりとし、入射方向を参照元と合わせる。
+  dirLight.position.copy(OCEAN_SUN_DIRECTION).multiplyScalar(Math.hypot(300, 500, 200));
   dirLight.castShadow = true;
 
   // 影カメラの範囲を広げる
@@ -1721,6 +1734,7 @@ let instancedMeshHigh = null;
 let instancedMeshLow = null;
 
 // 海中シーンの色味をまとめて管理する定数群
+const OCEAN_GROUND_LEVEL = -9;
 const OCEAN_COLORS = {
   SKY_HIGHLIGHT: "#6ac8e0",   // 水面側（少しくぐもった青白）
   SKY_BLUE: "#0574a8",        // 中層の濃い海の青
@@ -1959,6 +1973,13 @@ function createOceanSphere() {
     // surfaceLevelを実在する海面として拾い、水平な境界線を作ってしまう。
     depthWrite: false,
   });
+
+  oceanSurface = new OceanSurface({
+    lowDetail: useLowSpecPreset,
+    surfaceLevel: heightFogConfig.surfaceLevel,
+    groundLevel: OCEAN_GROUND_LEVEL,
+  });
+  oceanSurface.patch(sphereMat);
 
   const oceanSphere = new THREE.Mesh(sphereGeo, sphereMat);
   scene.add(oceanSphere);
@@ -2970,18 +2991,21 @@ function animate(frameTimeMs) {
   const meshes = boidInstancing.getMeshes();
   instancedMeshHigh = meshes.high;
   instancedMeshLow = meshes.low;
-  const pipelineReady = fogPipeline?.isReady?.() ?? false;
-
-  if (!instancedMeshHigh || !instancedMeshLow) {
-    controls.update();
-    updateParticleUniforms();
-    livePerformanceMonitor.beginGpu(renderer.getContext());
-    if (pipelineReady) {
+  const submitRender = () => {
+    if (oceanSphere?.visible) oceanSurface.renderWaves(renderer, shaderTime);
+    if (fogPipeline?.isReady()) {
       fogPipeline.updateCameraUniforms(camera);
       fogPipeline.render(deltaTime);
     } else {
       renderer.render(scene, camera);
     }
+  };
+
+  if (!instancedMeshHigh || !instancedMeshLow) {
+    controls.update();
+    updateParticleUniforms();
+    livePerformanceMonitor.beginGpu(renderer.getContext());
+    submitRender();
     livePerformanceMonitor.endGpu();
     finishLivePerformanceFrame();
     scheduleNextFrame();
@@ -3165,14 +3189,6 @@ function animate(frameTimeMs) {
 
   controls.update();
   updateParticleUniforms();
-  const submitRender = () => {
-    if (pipelineReady) {
-      fogPipeline.updateCameraUniforms(camera);
-      fogPipeline.render(deltaTime);
-    } else {
-      renderer.render(scene, camera);
-    }
-  };
   if (browserBenchmark) {
     browserBenchmark.beginGpu(renderer.getContext());
     browserBenchmark.measure('render_submission_cpu', submitRender);
