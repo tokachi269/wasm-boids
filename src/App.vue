@@ -155,9 +155,14 @@
                       <span>消散係数 RGB</span>
                       <input v-for="axis in fogVectorAxes" :key="`extinction-${axis}`" class="vector-value-input" type="number" min="0" step="0.001" v-model.number="fogTuning.extinction[axis]" :aria-label="`消散係数 ${axis.toUpperCase()}`" />
                     </div>
+                    <div class="setting-row compact-setting-row">
+                      <label>上下の明暗差:</label>
+                      <input type="range" min="0" max="0.97" step="0.01" v-model.number="fogTuning.verticalContrast" />
+                      <input class="value-input" type="number" step="0.01" v-model.number="fogTuning.verticalContrast" />
+                    </div>
                     <div class="fog-vector-group">
                       <span>深度光減衰 RGB</span>
-                      <input v-for="axis in fogVectorAxes" :key="`depth-${axis}`" class="vector-value-input" type="number" min="0" step="0.0001" v-model.number="fogTuning.depthLightAttenuation[axis]" :aria-label="`深度光減衰 ${axis.toUpperCase()}`" />
+                      <input v-for="axis in fogVectorAxes" :key="`depth-${axis}`" class="vector-value-input" type="number" min="0" step="0.0001" v-model.number="fogTuning.sunFalloff[axis]" :aria-label="`深度光減衰 ${axis.toUpperCase()}`" />
                     </div>
                     <button type="button" @click="resetFogTuning">Fog / Skyを既定値へ戻す</button>
                   </div>
@@ -1735,10 +1740,12 @@ const toHex = (colorStr) => parseInt(colorStr.replace("#", "0x"), 16);
 // 海中の媒質設定。距離の指数で光が失われ、視線に沿って散乱光が積み上がる。
 // 天球もこの設定で塗るので、無限遠の色の定義はここだけになる。
 const heightFogConfig = {
-  color: new THREE.Color('#0e4a6b'), // y=0 を水平に見たときの水の色
+  color: new THREE.Color('#18355a'), // 水面を水平に見たときの水の色
   extinction: new THREE.Vector3(0.044, 0.026, 0.014), // world unit あたりの消散係数
-  depthLightAttenuation: new THREE.Vector3(0.04, 0.024, 0.0125), // 深さ方向の光の減衰
+  verticalContrast: 0.95, // 見上げと見下ろしの明暗差（消散係数に対する比）
+  sunFalloff: new THREE.Vector3(0.004, 0.0018, 0.0007), // 深さ方向の光の減衰
   sunGlow: 0.25, // 太陽を正面に見たときの散乱光の上乗せ
+  surfaceLevel: OCEAN_SURFACE_LEVEL,
 };
 
 const fogVectorAxes = ['x', 'y', 'z'];
@@ -1750,10 +1757,11 @@ const initialFogTuning = Object.freeze({
     y: heightFogConfig.extinction.y,
     z: heightFogConfig.extinction.z,
   }),
-  depthLightAttenuation: Object.freeze({
-    x: heightFogConfig.depthLightAttenuation.x,
-    y: heightFogConfig.depthLightAttenuation.y,
-    z: heightFogConfig.depthLightAttenuation.z,
+  verticalContrast: heightFogConfig.verticalContrast,
+  sunFalloff: Object.freeze({
+    x: heightFogConfig.sunFalloff.x,
+    y: heightFogConfig.sunFalloff.y,
+    z: heightFogConfig.sunFalloff.z,
   }),
 });
 
@@ -1762,7 +1770,7 @@ function copyInitialFogTuning() {
     ...initialFogTuning,
     showOceanSphere: true,
     extinction: { ...initialFogTuning.extinction },
-    depthLightAttenuation: { ...initialFogTuning.depthLightAttenuation },
+    sunFalloff: { ...initialFogTuning.sunFalloff },
   };
 }
 
@@ -1782,14 +1790,15 @@ function currentFogTuningConfig() {
     ...heightFogConfig,
     color: new THREE.Color(fogTuning.color),
     extinction: tuningVector3(fogTuning.extinction),
-    depthLightAttenuation: tuningVector3(fogTuning.depthLightAttenuation),
+    verticalContrast: Number(fogTuning.verticalContrast),
+    sunFalloff: tuningVector3(fogTuning.sunFalloff),
   };
 }
 
 // 係数を0にすると減衰も散乱も消え、素の色がそのまま残る。
 const CLEAR_MEDIUM = Object.freeze({
   extinction: new THREE.Vector3(),
-  depthLightAttenuation: new THREE.Vector3(),
+  sunFalloff: new THREE.Vector3(),
 });
 
 function applyFogTuning() {
