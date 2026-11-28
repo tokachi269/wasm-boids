@@ -101,10 +101,10 @@ export const OCEAN_SURFACE_GLSL = /* glsl */`
   // 波が消える境界はSnell窓（water->air の全反射）だけが決める。
   float oceanSurfaceVariation(vec3 ray) {
     if (cameraPosition.y >= uOceanLevel) return 0.0;
-    if (ray.y <= 0.0) return 0.0;
+    // reach が 0 になりきった先なので、ここで切っても縁にはならない。
+    if (ray.y <= 0.01) return 0.0;
     vec3 eye = (cameraPosition - vec3(0.0, uOceanLevel, 0.0)) * uOceanMetresPerUnit;
     float distanceToSurface = -eye.y / ray.y;
-    if (distanceToSurface >= 260.0) return 0.0;
 
     vec2 surface = eye.xz + ray.xz * distanceToSurface;
     vec2 slope = (texture2D(uOceanWaves, surface / 13.0).ba
@@ -120,7 +120,9 @@ export const OCEAN_SURFACE_GLSL = /* glsl */`
     // 参照元は屈折した空のサンプル位置をずらすが、ここは天球の明度を動かすため、
     // 同じ利得だと飽和して縁の立った斑点になる。飽和しない範囲まで利得を下げる。
     float ripple = clamp(1.0 + 1.5 * (.6 * slope.x - .8 * slope.y), .55, 1.6) - 1.0;
-    float reach = 1.0 - smoothstep(180.0, 260.0, distanceToSurface);
+    // 水面は水平線の方向で無限に遠ざかるので、そこへ向けて滑らかに消す。
+    // 距離で打ち切ると、カメラ深度ごとに決まった仰角へ水平な縁ができる。
+    float reach = smoothstep(0.0, 0.45, ray.y);
 
     // 水面は上側がなめらかな光なので、波は陰影を添える程度に留める。
     return (ripple * .5 * window * (1.0 - fresnel)

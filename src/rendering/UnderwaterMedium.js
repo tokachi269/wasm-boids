@@ -11,59 +11,67 @@ import { OCEAN_SUN_DIRECTION } from './OceanBackdrop.js';
  * https://github.com/Noniv/abyssal-garden/tree/a596354eff400d458bc2aeb9bdf5e0a9734b2bcf
  *
  * 無限遠の色の定義はこの式だけが持つ。天球も同じ式で塗るので、
- * Planeの端でも描画距離の外でも別の色が隣り合わず、境目は原理的に出ない。
- * 方向による明暗は `fall = σ - k·ray.y` という連続な式が決めるので、
- * 水平面にもどこにも折れ目は出ない。
+ * Planeの端でも描画距離の外でも別の色が隣り合わず、境目は出ない。
  *
- * 高さの基準は y = 0（群れのいる層）で、そこから下るほど差し込む光が減る。
+ * 高さにも視線方向にも min / max による頭打ちを置かない。
+ * そこを境に傾きが変わると、水平面に沿った線として必ず見えるため。
+ * 光の減り方は水面を基準にした素の指数だけで決める。
+ *
  * 係数は参照元のメートル系ではなく、このシーンのworld unit系で持つ。
  */
 export const UNDERWATER_MEDIUM_GLSL = /* glsl */`
 uniform vec3 uMediumColor;
 uniform vec3 uMediumExtinction;
-uniform vec3 uMediumDepthFalloff;
+uniform vec3 uMediumSunFalloff;
 uniform vec3 uMediumSun;
+uniform float uMediumVerticalContrast;
 uniform float uMediumSunGlow;
+uniform float uMediumSurfaceLevel;
+
+// 水面からその高さまで差し込む光の残り。深いほど小さく、常に滑らか。
+vec3 underwaterSunReach(float y) {
+  return exp(uMediumSunFalloff * (y - uMediumSurfaceLevel));
+}
 
 // 視線に沿って積み上がる散乱光。光は水面側から来るので、
 // 見上げるほど経路が明るく、見下ろすほど暗い。
+// その向き依存は ray.y の一次式だけが決めるので、どの方向にも折れ目は出ない。
 vec3 underwaterVeil(vec3 ray, float eyeY, float viewDistance) {
-  // ray.y が大きいほど経路が明るく、減り方が緩くなる。
-  // k が σ に近いと fall が 0 へ近づくため、下限を置いて発散を防ぐ。
+  // 消散係数を0にして媒質を切ったとき 0/0 にしないためだけの下限。
+  // 方向にも高さにも依らないので、これが縁を作ることはない。
   vec3 fall = max(
-    uMediumExtinction - uMediumDepthFalloff * ray.y,
-    uMediumExtinction * 0.03
+    uMediumExtinction * (1.0 - uMediumVerticalContrast * ray.y),
+    vec3(1e-6)
   );
   vec3 path = (1.0 - exp(-fall * viewDistance)) / fall;
   float facing = max(dot(ray, uMediumSun), 0.0);
   float forward = facing * facing;
-  return uMediumColor * uMediumExtinction
-    * exp(uMediumDepthFalloff * min(eyeY, 0.0))
-    * path * (1.0 + uMediumSunGlow * forward * forward);
+  return uMediumColor * uMediumExtinction * underwaterSunReach(eyeY) * path
+    * (1.0 + uMediumSunGlow * forward * forward);
 }
 
 // ray: world空間の正規化した視線。viewDistance: カメラから対象までの距離。
 // eyeY: カメラのworld Y。
 vec3 underwaterMedium(vec3 color, vec3 ray, float viewDistance, float eyeY) {
-  // 対象へ届く太陽光は、その対象が沈んでいる深さだけ失われる。
   float targetY = eyeY + ray.y * viewDistance;
-  vec3 sunReach = exp(uMediumDepthFalloff * min(targetY, 0.0));
-  return color * sunReach * exp(-uMediumExtinction * viewDistance)
+  return color * underwaterSunReach(targetY) * exp(-uMediumExtinction * viewDistance)
     + underwaterVeil(ray, eyeY, viewDistance);
 }
 `;
 
 export function buildUnderwaterMediumDefaults() {
   return {
-    // y = 0 を水平に見たときの水の色。上下の色はこの色から式が決める。
-    color: new THREE.Color('#113054'),
+    // 水面を水平に見たときの水の色。上下の色はこの色から式が決める。
+    color: new THREE.Color('#18355a'),
     // world unit あたりの消散係数。赤から先に失われる。
     extinction: new THREE.Vector3(0.044, 0.026, 0.014),
-    // 深さ1 unit あたり、差し込む光が失われる割合。
-    // 消散係数に近いほど、見上げと見下ろしの明暗差が大きくなる。
-    depthLightAttenuation: new THREE.Vector3(0.0422, 0.0247, 0.013),
+    // 見上げと見下ろしの明暗差。消散係数に対する比で、1に近いほど差が大きい。
+    verticalContrast: 0.95,
+    // 深さ1 unit あたり、水面から差し込む光が失われる割合。
+    sunFalloff: new THREE.Vector3(0.004, 0.0018, 0.0007),
     // 太陽を正面に見たときに散乱光へ上乗せする割合。
     sunGlow: 0.25,
+    surfaceLevel: 100,
   };
 }
 
@@ -71,9 +79,11 @@ export function createUnderwaterMediumUniforms(config) {
   const uniforms = {
     uMediumColor: { value: new THREE.Color() },
     uMediumExtinction: { value: new THREE.Vector3() },
-    uMediumDepthFalloff: { value: new THREE.Vector3() },
+    uMediumSunFalloff: { value: new THREE.Vector3() },
     uMediumSun: { value: OCEAN_SUN_DIRECTION },
+    uMediumVerticalContrast: { value: 0 },
     uMediumSunGlow: { value: 0 },
+    uMediumSurfaceLevel: { value: 0 },
   };
   updateUnderwaterMediumUniforms(uniforms, config);
   return uniforms;
@@ -83,6 +93,13 @@ export function updateUnderwaterMediumUniforms(uniforms, config = {}) {
   const finalConfig = { ...buildUnderwaterMediumDefaults(), ...config };
   uniforms.uMediumColor.value.copy(finalConfig.color);
   uniforms.uMediumExtinction.value.copy(finalConfig.extinction);
-  uniforms.uMediumDepthFalloff.value.copy(finalConfig.depthLightAttenuation);
+  uniforms.uMediumSunFalloff.value.copy(finalConfig.sunFalloff);
+  // 1 以上にすると見上げたときの減衰が 0 を跨いで発散する。
+  uniforms.uMediumVerticalContrast.value = THREE.MathUtils.clamp(
+    Number(finalConfig.verticalContrast) || 0,
+    0,
+    0.97,
+  );
   uniforms.uMediumSunGlow.value = finalConfig.sunGlow;
+  uniforms.uMediumSurfaceLevel.value = finalConfig.surfaceLevel;
 }
