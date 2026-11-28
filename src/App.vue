@@ -161,6 +161,11 @@
                       <input type="color" v-model="fogTuning.deepBlue" />
                       <input class="color-value-input" v-model="fogTuning.deepBlue" />
                     </div>
+                    <div class="setting-row compact-setting-row">
+                      <label>天球追従:</label>
+                      <input type="range" min="0" max="1" step="0.05" v-model.number="fogTuning.skyFollow" />
+                      <input class="value-input" type="number" step="0.05" v-model.number="fogTuning.skyFollow" />
+                    </div>
                     <div class="fog-vector-group">
                       <span>消散係数 RGB</span>
                       <input v-for="axis in fogVectorAxes" :key="`extinction-${axis}`" class="vector-value-input" type="number" min="0" step="0.001" v-model.number="fogTuning.extinction[axis]" :aria-label="`消散係数 ${axis.toUpperCase()}`" />
@@ -1749,11 +1754,13 @@ const heightFogConfig = {
   extinction: new THREE.Vector3(0.044, 0.026, 0.014), // world unit あたりの消散係数
   depthLightAttenuation: new THREE.Vector3(0.004, 0.0018, 0.0007), // 深さ方向の光の減衰
   sunGlow: 0.25, // 太陽を正面に見たときの散乱光の上乗せ
+  skyFollow: 0.55, // 散乱光が天球の上下差へ追従する割合
 };
 
 const fogVectorAxes = ['x', 'y', 'z'];
 
 const initialFogTuning = Object.freeze({
+  skyFollow: heightFogConfig.skyFollow,
   skyHighlight: OCEAN_COLORS.SKY_HIGHLIGHT,
   skyBlue: OCEAN_COLORS.SKY_BLUE,
   deepBlue: OCEAN_COLORS.DEEP_BLUE,
@@ -1793,6 +1800,7 @@ function currentFogTuningConfig() {
   return {
     ...heightFogConfig,
     backdrop: oceanGradientTexture,
+    skyFollow: Number(fogTuning.skyFollow),
     extinction: tuningVector3(fogTuning.extinction),
     depthLightAttenuation: tuningVector3(fogTuning.depthLightAttenuation),
   };

@@ -21,13 +21,17 @@ uniform vec3 uMediumExtinction;
 uniform vec3 uMediumDepthFalloff;
 uniform vec3 uMediumSun;
 uniform float uMediumSunGlow;
+uniform float uMediumSkyFollow;
 uniform float uMediumSurfaceLevel;
 
-// 天球と同じ割り当て（v = 1 - θ/π）でグラデーションを引く。
+// 散乱光の色。視線方向の天球色と、方向によらない水平方向の水の色を混ぜる。
+// 全部を天球色にすると上下で20倍ある輝度差がそのまま物体に乗り、
+// 見上げると白く、見下ろすと黒くなりすぎる。
+// 水平方向（v = 0.5）では必ず天球色と一致するので、Planeの端に境目は出ない。
 vec3 underwaterBackdrop(vec3 ray) {
   // 1/PI。postprocess側は <common> を持たないので定数で書く。
   float v = 1.0 - acos(clamp(ray.y, -1.0, 1.0)) * 0.3183098861837907;
-  return texture2D(uMediumBackdrop, vec2(0.5, v)).rgb;
+  return texture2D(uMediumBackdrop, vec2(0.5, mix(0.5, v, uMediumSkyFollow))).rgb;
 }
 
 // ray: world空間の正規化した視線。viewDistance: カメラから対象までの距離。
@@ -56,6 +60,8 @@ export function buildUnderwaterMediumDefaults() {
     depthLightAttenuation: new THREE.Vector3(0.004, 0.0018, 0.0007),
     // 太陽を正面に見たときに散乱光へ上乗せする割合。
     sunGlow: 0.25,
+    // 散乱光が天球の上下差へどれだけ追従するか。1で天球そのまま。
+    skyFollow: 0.55,
     surfaceLevel: 100,
   };
 }
@@ -67,6 +73,7 @@ export function createUnderwaterMediumUniforms(config) {
     uMediumDepthFalloff: { value: new THREE.Vector3() },
     uMediumSun: { value: OCEAN_SUN_DIRECTION },
     uMediumSunGlow: { value: 0 },
+    uMediumSkyFollow: { value: 1 },
     uMediumSurfaceLevel: { value: 0 },
   };
   updateUnderwaterMediumUniforms(uniforms, config);
@@ -79,5 +86,6 @@ export function updateUnderwaterMediumUniforms(uniforms, config = {}) {
   uniforms.uMediumExtinction.value.copy(finalConfig.extinction);
   uniforms.uMediumDepthFalloff.value.copy(finalConfig.depthLightAttenuation);
   uniforms.uMediumSunGlow.value = finalConfig.sunGlow;
+  uniforms.uMediumSkyFollow.value = finalConfig.skyFollow;
   uniforms.uMediumSurfaceLevel.value = finalConfig.surfaceLevel;
 }
