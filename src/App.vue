@@ -114,6 +114,16 @@
                   <input class="value-input" type="number" min="0" step="0.05" v-model.number="systemSettings.currentStrength" :title="tuningHelp.currentStrength" />
                 </div>
                 <div class="setting-row">
+                  <label :title="tuningHelp.millStrength">回転の強さ<br />(Mill):</label>
+                  <input type="range" min="0" max="20" step="0.5" v-model.number="systemSettings.millStrength" :title="tuningHelp.millStrength" />
+                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.millStrength" :title="tuningHelp.millStrength" />
+                </div>
+                <div class="setting-row">
+                  <label :title="tuningHelp.migrationStrength">回遊の強さ<br />(Migration):</label>
+                  <input type="range" min="0" max="20" step="0.5" v-model.number="systemSettings.migrationStrength" :title="tuningHelp.migrationStrength" />
+                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.migrationStrength" :title="tuningHelp.migrationStrength" />
+                </div>
+                <div class="setting-row">
                   <label :title="tuningHelp.softBoundaryStart">遊泳域の内側半径<br />(Boundary Start):</label>
                   <input type="range" min="0" max="40" step="0.5" v-model.number="systemSettings.softBoundaryStart" :title="tuningHelp.softBoundaryStart" />
                   <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.softBoundaryStart" :title="tuningHelp.softBoundaryStart" />
@@ -491,10 +501,12 @@ const tuningHelp = {
   alarmRelay: '驚きが隣の魚へ伝わる割合。大きいほど、群れの広い範囲へ波のように広がります。0で伝わりません。',
   startleInterval: '捕食者がいなくても、1匹がふいに驚くまでの平均秒数。0で無効です。',
   currentStrength: '場所と時間でゆっくり変わる潮の強さ。大きいほど群れの形がよく変わります。',
+  millStrength: '仲間の周りを回り込む強さ。大きいほど回転魚群になりやすく、0で回りません。',
+  migrationStrength: 'ときどき群れが移動を始める強さ。大きいほどよく旅をし、群れも分かれやすくなります。',
   softBoundaryStart: '中心からこの距離を超えると、少しずつ中心へ向きを変え始めます。',
   softBoundaryRadius: 'この距離で中心へ戻す強さが最大になります。0で遊泳域の制限がなくなります。',
   softBoundarySteer: '遊泳域の外へ出た魚を戻す強さ。',
-  schoolSightRange: '仲間のまとまりが見える距離。大きいほど、離れた塊どうしが合流しやすくなります。',
+  schoolSightRange: '自分の群れが見える距離。大きいほど大きな群れでも一体で回り、はぐれた魚が戻りやすくなります。',
   interactionStepFrames: '近傍相互作用を何stepに1回再計算するかを指定します。位置・速度・旋回は毎step更新し、間のstepでは直前の力を保持します。',
 };
 
