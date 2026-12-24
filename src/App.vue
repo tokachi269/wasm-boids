@@ -636,6 +636,7 @@ const schoolCamera = {
   resumeAfterIdleMs: 60000,
   followSpeed: 0.8, // 大きいほど速く追う (1/秒)
 };
+const SAME_SCHOOL_DISTANCE = 6; // 見ている群れの一部とみなす距離の目安
 const schoolCenter = new THREE.Vector3();
 const schoolCameraStep = new THREE.Vector3();
 
@@ -645,7 +646,7 @@ function placeCameraForSchool() {
   const scale = THREE.MathUtils.clamp(Math.cbrt(count / 20000), 0.4, 1.5);
   // 縦長の画面では、横にはみ出しにくい距離まで下げる。
   const portrait = Math.max(1, 0.7 / camera.aspect);
-  camera.position.set(12, 0, 12).multiplyScalar(scale * portrait);
+  camera.position.set(14, 0, 14).multiplyScalar(scale * portrait);
   camera.position.y = -3;
 }
 
@@ -1509,10 +1510,11 @@ function initThreeJS() {
 /**
  * species clusters バッファ（6 float/1 cluster）から、全体の注視点を計算する。
  * バッファ形式は描画と同じ: (speciesId, cx, cy, cz, radius, weight)
- * - weight を重みとして中心を加重平均する。
+ * - weight を重みとして中心を加重平均する。from に近いほど重く見るので、
+ *   群れが分かれても、いま見ている群れを追い続ける。
  * - 有効な cluster（weight>0）のみを採用する。
  */
-function computeSpeciesClusterWeightedCenter(clusterData, outCenter) {
+function computeSpeciesClusterWeightedCenter(clusterData, from, outCenter) {
   const buffer = clusterData?.buffer;
   const floatCount = buffer?.length ?? 0;
   const clusterCount = Math.floor(floatCount / 6);
@@ -1539,7 +1541,8 @@ function computeSpeciesClusterWeightedCenter(clusterData, outCenter) {
     }
 
     // weight は大きくなりうるため、念のため上限を設けて暴走を避ける。
-    const clamped = Math.min(weight, 50000);
+    const distance = Math.hypot(cx - from.x, cy - from.y, cz - from.z) / SAME_SCHOOL_DISTANCE;
+    const clamped = Math.min(weight, 50000) / (1 + distance ** 4);
     sumX += cx * clamped;
     sumY += cy * clamped;
     sumZ += cz * clamped;
@@ -1561,7 +1564,7 @@ function followSchool(deltaTime) {
     schoolCamera.following = true;
   }
   const clusters = wasmBridge?.getDiagnostics?.({ speciesClusters: true })?.speciesClusters;
-  if (!computeSpeciesClusterWeightedCenter(clusters, schoolCenter)) return;
+  if (!computeSpeciesClusterWeightedCenter(clusters, controls.target, schoolCenter)) return;
 
   const blend = 1 - Math.exp(-schoolCamera.followSpeed * Math.min(Math.max(deltaTime, 0), 0.1));
   schoolCameraStep.copy(schoolCenter).sub(controls.target).multiplyScalar(blend);
