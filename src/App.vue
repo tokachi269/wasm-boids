@@ -1392,7 +1392,7 @@ function initThreeJS() {
   oceanSphere = createOceanSphere();
 
   camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 1000);
-  camera.position.set(3, -5, 3);
+  camera.position.set(12, -3, 12); // 既定の2万匹の群れを外から見渡せる距離
   camera.lookAt(0, 0, 0);
 
   // まず WebGL2 を試し、ダメなら WebGL1 にフォールバックする。
