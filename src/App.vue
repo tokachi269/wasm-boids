@@ -323,6 +323,7 @@ import {
   OCEAN_SUN_DIRECTION,
   OceanSurface,
 } from "./rendering/OceanBackdrop.js";
+import { DEFAULT_SPECIES, DEFAULT_TUNING } from "./state/flockDefaults.mjs";
 import { ParticleField } from "./rendering/ParticleField.js";
 import {
   UNDERWATER_MEDIUM_GLSL,
@@ -460,62 +461,10 @@ function getEffectivePixelRatioCap() {
   return MAX_RENDER_PIXEL_RATIO;
 }
 
-const DEFAULT_SETTINGS = [
-  {
-    species: "Boids", // 種族名
-    count: defaultBoidCount, // 群れの数（低スペックでは軽量化）
-    // 画面ガワの初期値（画像の値）
-    cohesion: 3.5, // 凝集
-    cohesionRange: 4, // 凝集範囲
-    separation: 0.4, // 分離
-    separationRange: 0.25, // 分離範囲
-    alignment: 6.0, // 整列
-    alignmentRange: 1, // 整列範囲
-    maxSpeed: 0.35, // 最大速度
-    maxTurnAngle: 0.7, // 最大曲がり（曲率）
-    maxNeighbors: 4, // 最大近傍数
-    horizontalTorque: 0.026, // 水平化トルク
-    torqueStrength: 0.1, // 回転トルク強度
-    lambda: 0.102, // 速度調整係数（減衰係数）
-    tau: 0.4, // 記憶時間
-    predatorAlertRadius: 3.0, // 捕食者を察知して逃避を始める距離
-    densityReturnStrength: 0.0, // 密度復帰強度
-    schoolPullEnabled: true, // 大クラスタ引力係数を反映するか
-    isPredator: false,
-  },
-  {
-    species: "Predator",
-    count: 2,
-    cohesion: 0.0, // 捕食者は群集力学を使わない
-    cohesionRange: 5.5,
-    separation: 0.0,
-    separationRange: 0.1,
-    alignment: 0.0,
-    alignmentRange: 1.0,
-    predatorAlertRadius: 0.0,
-    densityReturnStrength: 0.0,
-    maxSpeed: 1.5,
-    minSpeed: 1.2,
-    maxTurnAngle: 0.4,
-    maxNeighbors: 0,
-    lambda: 0.05,
-    tau: 1.0, // 捕食者は常に追いかける
-    horizontalTorque: 0.01,
-    torqueStrength: 2.5,
-    schoolPullEnabled: false,
-    isPredator: true, // 捕食者フラグ
-  },
-];
-const DEFAULT_TUNING_SETTINGS = {
-  threatDecay: 2.0, // 脅威減衰速度（1/sec）
-  maxEscapeWeight: 0.7, // 逃避方向の最大割合（0〜1）
-  baseEscapeStrength: 4.0, // 逃避舵取り強度（目標速度へ寄せる強さ）
-  schoolPullCoefficient: 0.0004, // 大クラスタ引力係数
-  schoolPullStartDistance: 0.0,
-  schoolPullFullDistance: 3.0,
-  schoolPullDenseScale: 0.1,
-  interactionStepFrames: 2,
-};
+const DEFAULT_SETTINGS = DEFAULT_SPECIES.map((entry, index) =>
+  index === 0 ? { ...entry, count: defaultBoidCount } : { ...entry }
+);
+const DEFAULT_TUNING_SETTINGS = DEFAULT_TUNING;
   
 // 調整スライダーの説明（ユーザ目線）。ホバー時に title として表示する。
 // NOTE: 実装の内部用語ではなく「何がどう変わるか」を短く書く。

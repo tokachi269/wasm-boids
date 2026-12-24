@@ -207,6 +207,9 @@ else()
         OUTPUT_NAME "wasm_boids_native"
     )
 
+    add_executable(behavior_evaluation tools/behavior_evaluation.cpp)
+    target_link_libraries(behavior_evaluation PRIVATE boids_core)
+
     find_package(Threads REQUIRED)
     target_link_libraries(boids_core PUBLIC Threads::Threads)
 
