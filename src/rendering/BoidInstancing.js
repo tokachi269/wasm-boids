@@ -592,7 +592,7 @@ update({
         );
 
       if (material.isMeshStandardMaterial) {
-        // 模様は真横から貼った写真なので、真下を向く腹では縞に伸びる。そこだけ銀一色にする。
+        // 模様は真横から貼った写真なので、真下を向く腹では縞に伸びる。そこだけ銀色へ寄せる。
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', '#include <common>\nvarying float vBellyFacing;')
           .replace(
@@ -604,7 +604,7 @@ update({
           .replace(
             '#include <map_fragment>',
             `#include <map_fragment>
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.52, 0.55, 0.58), smoothstep(0.4, 0.8, vBellyFacing));`
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.52, 0.55, 0.58), 0.6 * smoothstep(0.6, 0.95, vBellyFacing));`
           );
       }
 
