@@ -434,18 +434,20 @@ export class WasmtimeBridge {
       threatDecay: toNumber(params.threatDecay, 1.0),
       maxEscapeWeight: toNumber(params.maxEscapeWeight, 0.6),
       baseEscapeStrength: toNumber(params.baseEscapeStrength, 6.0),
-      schoolSightRange: Math.max(0, toNumber(params.schoolSightRange, 22)),
+      schoolSightRange: Math.max(0, toNumber(params.schoolSightRange, 23)),
       interactionStepFrames: Math.max(1, Math.min(4, Math.round(toNumber(params.interactionStepFrames, 2)))),
 
       // 散らばり過ぎ防止（固定ワールド原点を基準にした見えないソフト境界）。
-      softBoundaryRadius: Math.max(0, toNumber(params.softBoundaryRadius, 20)),
-      softBoundaryStart: Math.max(0, toNumber(params.softBoundaryStart, 10)),
+      softBoundaryRadius: Math.max(0, toNumber(params.softBoundaryRadius, 32)),
+      softBoundaryStart: Math.max(0, toNumber(params.softBoundaryStart, 20)),
       softBoundarySteer: Math.max(0, toNumber(params.softBoundarySteer, 8)),
 
       alarmRelay: toNumber(params.alarmRelay, 0.7),
       startleInterval: toNumber(params.startleInterval, 5),
       escapeSpeedScale: toNumber(params.escapeSpeedScale, 2.3),
       currentStrength: toNumber(params.currentStrength, 0.6),
+      millStrength: toNumber(params.millStrength, 0),
+      migrationStrength: toNumber(params.migrationStrength, 0),
     });
   }
 
