@@ -61,7 +61,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-native-benchmark
 
 ## Behavior score
 
-`npm run evaluate`は収束、孤立、漂流、逃避、警戒の伝播などを採点する。点数は退行の検出と候補の絞り込みに使い、見た目の合格判定には使わない。目標範囲を変えて点数を上げた場合は、挙動の改善として報告しない。
+`npm run evaluate`は収束、孤立、遊泳域、群れごとの回転、逃避、警戒の伝播などを採点する。群れが分かれること自体は減点しない。回転は`--count`で大きく変わるため、既定の匹数（20000）でも確認する。点数は退行の検出と候補の絞り込みに使い、見た目の合格判定には使わない。目標範囲を変えて点数を上げた場合は、挙動の改善として報告しない。
 
 ## Release browser proof
 

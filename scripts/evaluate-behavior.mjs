@@ -47,10 +47,9 @@ const TARGETS = {
   convergence_s: [0, 5, 15, 2], // 起動後すぐ群れになる
   local_order: [0.85, 0.985, 0.25, 1.5], // 揃うが、完全に平行ではない
   straggler_ratio: [0, 0.02, 0.1, 2], // はぐれない
-  centroid_distance_max: [0, 7, 12, 2], // 群れが画面から離れない
-  farthest_max: [0, 20, 20, 1.5],
-  groups: [1, 1.3, 1, 2], // 捕食者がいても1つの群れとして見える
-  spread_mean: [2.5, 7, 5, 1],
+  farthest_max: [0, 34, 20, 2], // 延々と遠くへ行かない
+  groups: [1, 6, 4, 1], // 分かれてもよいが、ばらばらにはならない
+  group_milling: [0.5, 1, 0.5, 3], // それぞれの群れが自分の中心を回る
   spread_variation: [0.06, 0.4, 0.06, 1], // 群れの形が変わり続ける
   nearest_spacing: [0.2, 0.6, 0.2, 1], // 重ならず、離れすぎない
   speed_variation: [0.15, 0.7, 0.15, 1], // 全員が同じ速さにならない
@@ -138,7 +137,7 @@ function report(result) {
 }
 
 // 形の違いを示すだけで、良し悪しは採点しない。
-const DESCRIPTIONS = ['milling', 'polarization', 'largest_share', 'mixed_ratio'];
+const DESCRIPTIONS = ['milling', 'polarization', 'largest_share', 'spread_mean', 'centroid_distance_max', 'mill_time', 'travel_time', 'travel_distance', 'mixed_ratio'];
 
 function currentValue(key) {
   if (key in overrides) return overrides[key];

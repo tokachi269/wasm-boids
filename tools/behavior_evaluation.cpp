@@ -52,7 +52,9 @@ struct SchoolShape {
   int groups = 0;            // 全体の5%以上を含む塊の数
   double largestShare = 0.0; // 最大の塊に含まれる割合
   double milling = 0.0;      // 最大の塊が中心軸まわりに回る度合い (0〜1)
+  double groupMilling = 0.0; // 各塊が自分の中心まわりに回る度合いの、匹数による平均
   double polarization = 0.0; // 最大の塊が同じ向きへ進む度合い (0〜1)
+  glm::vec3 center{0.0f};    // 最大の塊の重心
 };
 
 // kGroupLink 以内でつながる魚を1つの塊とみなす。
@@ -101,20 +103,29 @@ SchoolShape measureShape(const Vectors &positions,
     if (group.size() * 20 >= prey.size()) ++shape.groups;
     if (!largest || group.size() > largest->size()) largest = &group;
   }
-  glm::vec3 center(0.0f), heading(0.0f), rotation(0.0f);
-  for (int i : *largest) center += positions[i];
-  center /= float(largest->size());
-  for (int i : *largest) {
-    const glm::vec3 radial = positions[i] - center;
-    const float radius = glm::length(radial), speed = glm::length(velocities[i]);
-    if (radius < 1e-5f || speed < 1e-6f) continue;
-    const glm::vec3 direction = velocities[i] / speed;
-    heading += direction;
-    rotation += glm::cross(radial / radius, direction);
+  std::size_t grouped = 0;
+  for (const auto &[root, group] : members) {
+    if (&group != largest && group.size() * 20 < prey.size()) continue;
+    glm::vec3 center(0.0f), heading(0.0f), rotation(0.0f);
+    for (int i : group) center += positions[i];
+    center /= float(group.size());
+    for (int i : group) {
+      const glm::vec3 radial = positions[i] - center;
+      const float radius = glm::length(radial), speed = glm::length(velocities[i]);
+      if (radius < 1e-5f || speed < 1e-6f) continue;
+      const glm::vec3 direction = velocities[i] / speed;
+      heading += direction;
+      rotation += glm::cross(radial / radius, direction);
+    }
+    shape.groupMilling += glm::length(rotation);
+    grouped += group.size();
+    if (&group != largest) continue;
+    shape.center = center;
+    shape.milling = glm::length(rotation) / float(group.size());
+    shape.polarization = glm::length(heading) / float(group.size());
   }
+  shape.groupMilling /= double(grouped);
   shape.largestShare = double(largest->size()) / double(prey.size());
-  shape.milling = glm::length(rotation) / float(largest->size());
-  shape.polarization = glm::length(heading) / float(largest->size());
   return shape;
 }
 
@@ -157,6 +168,8 @@ std::map<std::string, Setter> tuningSetters(SimulationTuningParams &t) {
       {"startleInterval", [&](float v) { t.startleInterval = v; }},
       {"escapeSpeedScale", [&](float v) { t.escapeSpeedScale = v; }},
       {"currentStrength", [&](float v) { t.currentStrength = v; }},
+      {"millStrength", [&](float v) { t.millStrength = v; }},
+      {"migrationStrength", [&](float v) { t.migrationStrength = v; }},
       {"softBoundaryRadius", [&](float v) { t.softBoundaryRadius = v; }},
       {"softBoundaryStart", [&](float v) { t.softBoundaryStart = v; }},
       {"softBoundarySteer", [&](float v) { t.softBoundarySteer = v; }},
@@ -245,6 +258,9 @@ int main(int argc, char **argv) {
   std::vector<double> speeds, turnRates, calmSpeeds, nearSpeeds, clearance;
   std::vector<double> alarmed, alarmedBeyondSight, spacing;
   std::vector<double> groups, largestShare, milling, polarization;
+  std::vector<double> groupMilling, millTime, travelTime; // 主な群れが回転・移動していた時間
+  double travel = 0.0;                      // 主な群れの重心が動いた距離
+  glm::vec3 previousCenter(0.0f);
   std::vector<double> mixed; // 主役の群れに混ざってしまった別の種の割合
 
   for (int frame = 1; frame <= frames; ++frame) {
@@ -334,6 +350,15 @@ int main(int argc, char **argv) {
     largestShare.push_back(shape.largestShare);
     milling.push_back(shape.milling);
     polarization.push_back(shape.polarization);
+    groupMilling.push_back(shape.groupMilling);
+    millTime.push_back(shape.milling > 0.5 ? 1.0 : 0.0);
+    travelTime.push_back(shape.polarization > 0.7 ? 1.0 : 0.0);
+    if (groups.size() > 1) {
+      const double moved = glm::distance(shape.center, previousCenter);
+      // 主な塊が入れ替わったときの飛びは移動に数えない。
+      if (moved < 1.5) travel += moved;
+    }
+    previousCenter = shape.center;
     order.push_back(localOrder);
     stragglers.push_back(lonelyRatio);
     centroidDistance.push_back(glm::length(centroid));
@@ -413,6 +438,10 @@ int main(int argc, char **argv) {
             << ",\"mixed_ratio\":" << mean(mixed)
             << ",\"milling\":" << mean(milling)
             << ",\"polarization\":" << mean(polarization)
+            << ",\"group_milling\":" << mean(groupMilling)
+            << ",\"mill_time\":" << mean(millTime)
+            << ",\"travel_time\":" << mean(travelTime)
+            << ",\"travel_distance\":" << travel
             << ",\"alarmed_ratio\":" << mean(alarmed)
             << ",\"alarm_relay_ratio\":" << mean(alarmedBeyondSight) << "}\n";
   return 0;
