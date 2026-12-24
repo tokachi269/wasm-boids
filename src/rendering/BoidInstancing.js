@@ -39,6 +39,8 @@ export class BoidInstancing {
     this.bufferCursor = 0;
 
     this.previousVelocities = null;
+    this.tailTurns = null;
+    this.previousTailTime = 0;
     this.previousLodFlags = null;
 
     this.predatorModel = null;
@@ -276,6 +278,14 @@ update({
   }
 
   const prevVel = tailEnabled ? this.previousVelocities : null;
+  const tailTurns = tailEnabled ? this.tailTurns : null;
+  const tailUniforms = this.tailAnimation?.uniforms;
+  const tailTime = tailUniforms?.uTailTime?.value ?? 0;
+  // 停止中は0。タブ復帰などの大きな飛びで尾が暴れないよう上限を置く。
+  const tailDt = Math.min(Math.max(tailTime - this.previousTailTime, 0), 0.1);
+  this.previousTailTime = tailTime;
+  const tailBaseFrequency = tailUniforms?.uTailFrequency?.value ?? 0;
+  const turnBlend = 1 - Math.exp(-tailDt * 10);
   const tailSeeds = tailEnabled ? this.tailPhaseSeeds : null;
   const largeFlockMode = count >= 30000;
 
@@ -371,9 +381,14 @@ update({
           if (prevLenSq > 1e-10) {
             const crossY = prevVz * vx - prevVx * vz;
             const dot = prevVx * vx + prevVy * vy + prevVz * vz;
-            tailTurnValue = Math.atan2(crossY, dot);
+            // 描画fpsに依存しない角速度(rad/s)へ直し、体の曲げが震えないよう均す。
+            const turnRate = tailDt > 0 ? Math.atan2(crossY, dot) / tailDt : 0;
+            tailTurns[stableId] += (Math.max(-6, Math.min(6, turnRate)) - tailTurns[stableId]) * turnBlend;
           }
         }
+        tailTurnValue = tailTurns[stableId];
+        // 速いほど速く尾を振る。位相を積算し、速度が変わっても尾の位置を飛ばさない。
+        tailSeeds[stableId] = (tailSeeds[stableId] + tailDt * tailBaseFrequency * (0.4 + 2 * speed)) % (Math.PI * 2);
       }
     }
     const driveValue = animateTail ? 1 : 0;
@@ -556,7 +571,7 @@ update({
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
-          `#include <common>\nattribute vec3 instancePos;\nattribute vec4 instanceQuat;\nattribute float aBodyCoord;\nattribute float instanceTailPhase;\nattribute vec3 instanceTailParams;\nuniform vec3 uInstanceOrigin;\nuniform float uInstanceExtent;\nuniform float uTailTime;\nuniform float uTailAmplitude;\nuniform float uTailFrequency;\nuniform float uTailPhaseStride;\nuniform float uTailTurnStrength;\nuniform float uTailSpeedScale;\nuniform vec3 uTailRight;\nuniform vec3 uTailForward;\nuniform vec3 uTailUp;\nuniform float uTailEnable;\nuniform sampler2D uSinLut;\nuniform float uLutSize;\nvec3 quatTransform(vec3 v, vec4 q) {\n  vec3 t = 2.0 * cross(q.xyz, v);\n  return v + q.w * t + cross(q.xyz, t);\n}\nvec3 decodeInstancePos(vec3 packed01) {\n  // Uint16 normalized (0..1) を [-extent, extent] のローカル座標へ復号
+          `#include <common>\nattribute vec3 instancePos;\nattribute vec4 instanceQuat;\nattribute float aBodyCoord;\nattribute float instanceTailPhase;\nattribute vec3 instanceTailParams;\nuniform vec3 uInstanceOrigin;\nuniform float uInstanceExtent;\nuniform float uTailAmplitude;\nuniform float uTailPhaseStride;\nuniform float uTailTurnStrength;\nuniform float uTailSpeedScale;\nuniform vec3 uTailRight;\nuniform vec3 uTailForward;\nuniform vec3 uTailUp;\nuniform float uTailEnable;\nuniform sampler2D uSinLut;\nuniform float uLutSize;\nvec3 quatTransform(vec3 v, vec4 q) {\n  vec3 t = 2.0 * cross(q.xyz, v);\n  return v + q.w * t + cross(q.xyz, t);\n}\nvec3 decodeInstancePos(vec3 packed01) {\n  // Uint16 normalized (0..1) を [-extent, extent] のローカル座標へ復号
   vec3 local = (packed01 * 2.0 - 1.0) * uInstanceExtent;\n  return uInstanceOrigin + local;\n}\nvec2 sampleSinCos(float angle) {\n  float u = fract(angle * 0.15915494309189535);\n  u = u * (uLutSize - 1.0) + 0.5;\n  vec4 lutSample = texture(uSinLut, vec2(u / uLutSize, 0.5));\n  return lutSample.rg * 2.0 - 1.0;\n}`
         )
         .replace(
@@ -569,15 +584,11 @@ update({
         )
         .replace(
           '#include <begin_vertex>',
-          `#include <begin_vertex>\nvec3 tailParams = instanceTailParams;\nif (uTailEnable > 0.5) {\n  float driveRaw = tailParams.z;\n  if (driveRaw > 0.01) {\n    float drive = clamp(driveRaw, 0.0, 1.0);\n    vec3 originalPos = transformed;\n    vec3 right = normalize(uTailRight);\n    vec3 forward = normalize(uTailForward);\n    vec3 up = normalize(uTailUp);\n\n    float localX = dot(originalPos, right);\n    float localY = dot(originalPos, forward);\n    float localZ = dot(originalPos, up);\n\n    float bodyCoord = clamp(aBodyCoord, 0.0, 1.0);\n    float tailWeight = smoothstep(0.0, 0.35, bodyCoord);\n    float speedFactor = clamp(tailParams.x * uTailSpeedScale, 0.0, 2.0);\n\n    float phase = instanceTailPhase + uTailTime * uTailFrequency;\n    float wavePhase = phase + bodyCoord * uTailPhaseStride;\n    vec2 waveSC = sampleSinCos(wavePhase);\n    float wag = waveSC.x * uTailAmplitude * drive;\n    float turnOffset = tailParams.y * uTailTurnStrength * drive;\n    float motion = wag * (0.4 + 0.6 * speedFactor) + turnOffset;\n\n    float tipDamping = 1.0 - smoothstep(0.7, 1.0, bodyCoord) * 0.3;\n    float bendStrength = mix(0.02, 1.0, tailWeight) * tipDamping;\n\n    float bendAngle = motion * bendStrength;\n    vec2 bendSC = sampleSinCos(bendAngle);\n    float s = bendSC.x;\n    float c = bendSC.y;\n    float rotX = localX * c - localY * s;\n    float rotY = localX * s + localY * c;\n\n    float sway = motion * 0.4 * tipDamping;\n    rotX += sway * (0.05 + 0.95 * bodyCoord);\n\n    vec3 rotated = right * rotX + forward * rotY + up * localZ;\n    transformed = rotated;\n  }\n}\ntransformed = quatTransform(transformed, instanceQuat) + decodeInstancePos(instancePos);`
+          `#include <begin_vertex>\nvec3 tailParams = instanceTailParams;\nif (uTailEnable > 0.5) {\n  float driveRaw = tailParams.z;\n  if (driveRaw > 0.01) {\n    float drive = clamp(driveRaw, 0.0, 1.0);\n    vec3 originalPos = transformed;\n    vec3 right = normalize(uTailRight);\n    vec3 forward = normalize(uTailForward);\n    vec3 up = normalize(uTailUp);\n\n    float localX = dot(originalPos, right);\n    float localY = dot(originalPos, forward);\n    float localZ = dot(originalPos, up);\n\n    float bodyCoord = clamp(aBodyCoord, 0.0, 1.0);\n    float tailWeight = smoothstep(0.1, 0.9, bodyCoord);\n    float speedFactor = clamp(tailParams.x * uTailSpeedScale, 0.0, 2.0);\n\n    float phase = instanceTailPhase;\n    float wavePhase = phase - bodyCoord * uTailPhaseStride;\n    vec2 waveSC = sampleSinCos(wavePhase);\n    float wag = waveSC.x * uTailAmplitude * drive;\n    float turnOffset = tailParams.y * uTailTurnStrength * drive;\n    float motion = wag * (0.4 + 0.6 * speedFactor) + turnOffset;\n\n    float bendStrength = mix(0.05, 1.0, tailWeight);\n\n    float bendAngle = motion * bendStrength;\n    vec2 bendSC = sampleSinCos(bendAngle);\n    float s = bendSC.x;\n    float c = bendSC.y;\n    float rotX = localX * c - localY * s;\n    float rotY = localX * s + localY * c;\n\n    rotX += motion * 0.2 * bendStrength;\n\n    vec3 rotated = right * rotX + forward * rotY + up * localZ;\n    transformed = rotated;\n  }\n}\ntransformed = quatTransform(transformed, instanceQuat) + decodeInstancePos(instancePos);`
         )
         .replace(
           '#include <beginnormal_vertex>',
           '#include <beginnormal_vertex>\nobjectNormal = quatTransform(objectNormal, instanceQuat);'
-        )
-        .replace(
-          '#include <project_vertex>',
-          `#include <project_vertex>\n#ifdef DEPTH_PACKING\nvec3 tailParams = instanceTailParams;\nif (uTailEnable > 0.5) {\n  float driveRaw = tailParams.z;\n  if (driveRaw > 0.01) {\n    float drive = clamp(driveRaw, 0.0, 1.0);\n    vec3 viewPos = mvPosition.xyz;\n    mat3 normalMatrix3 = mat3(normalMatrix);\n    vec3 right = normalize(normalMatrix3 * uTailRight);\n    vec3 forward = normalize(normalMatrix3 * uTailForward);\n    vec3 up = normalize(normalMatrix3 * uTailUp);\n\n    float localX = dot(viewPos, right);\n    float localY = dot(viewPos, forward);\n    float localZ = dot(viewPos, up);\n\n    float bodyCoord = clamp(aBodyCoord, 0.0, 1.0);\n    float tailWeight = smoothstep(0.0, 0.35, bodyCoord);\n    float speedFactor = clamp(tailParams.x * uTailSpeedScale, 0.0, 2.0);\n\n    float phase = instanceTailPhase + uTailTime * uTailFrequency;\n    float wavePhase = phase + bodyCoord * uTailPhaseStride;\n    vec2 waveSC = sampleSinCos(wavePhase);\n    float wag = waveSC.x * uTailAmplitude * drive;\n    float turnOffset = tailParams.y * uTailTurnStrength * drive;\n    float motion = wag * (0.4 + 0.6 * speedFactor) + turnOffset;\n\n    float tipDamping = 1.0 - smoothstep(0.7, 1.0, bodyCoord) * 0.3;\n    float bendStrength = mix(0.02, 1.0, tailWeight) * tipDamping;\n\n    float bendAngle = motion * bendStrength;\n    vec2 bendSC = sampleSinCos(bendAngle);\n    float s = bendSC.x;\n    float c = bendSC.y;\n    float rotX = localX * c - localY * s;\n    float rotY = localX * s + localY * c;\n\n    float sway = motion * 0.4 * tipDamping;\n    rotX += sway * (0.05 + 0.95 * bodyCoord);\n\n    vec3 rotated = right * rotX + forward * rotY + up * localZ;\n    mvPosition.xyz = rotated;\n    gl_Position = projectionMatrix * mvPosition;\n  }\n}\n#endif`
         );
 
       if (material.isMeshStandardMaterial && this.sunVariation) {
@@ -716,6 +727,7 @@ update({
     const targetLength = count * 3;
     if (!this.previousVelocities || this.previousVelocities.length !== targetLength) {
       this.previousVelocities = new Float32Array(targetLength);
+      this.tailTurns = new Float32Array(count);
     }
   }
 
@@ -796,7 +808,8 @@ update({
     for (let i = 0; i < count; i++) {
       const ix = i * 3;
       const value = axis === 'x' ? array[ix] : axis === 'y' ? array[ix + 1] : array[ix + 2];
-      bodyCoord[i] = (value - min) / denom;
+      // 頭が+方向のモデルなので、頭を0、尾を1にする。
+      bodyCoord[i] = 1 - (value - min) / denom;
     }
 
     // 魚体長に沿った 0-1 の指標を埋め込むことで尾びれアニメの重み付けを制御
