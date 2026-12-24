@@ -138,6 +138,9 @@ std::map<std::string, Setter> speciesSetters(SpeciesParams &p) {
       {"horizontalTorque", [&](float v) { p.horizontalTorque = v; }},
       {"predatorAlertRadius", [&](float v) { p.predatorAlertRadius = v; }},
       {"schoolCohesion", [&](float v) { p.schoolCohesion = v; }},
+      {"bodyHeadLength", [&](float v) { p.bodyHeadLength = v; }},
+      {"bodyTailLength", [&](float v) { p.bodyTailLength = v; }},
+      {"bodyRadius", [&](float v) { p.bodyRadius = v; }},
       {"isPredator", [&](float v) { p.isPredator = v != 0.0f; }},
   };
 }
@@ -242,6 +245,7 @@ int main(int argc, char **argv) {
   std::vector<double> speeds, turnRates, calmSpeeds, nearSpeeds, clearance;
   std::vector<double> alarmed, alarmedBeyondSight, spacing;
   std::vector<double> groups, largestShare, milling, polarization;
+  std::vector<double> mixed; // 主役の群れに混ざってしまった別の種の割合
 
   for (int frame = 1; frame <= frames; ++frame) {
     simulation.update(kDt);
@@ -258,11 +262,14 @@ int main(int argc, char **argv) {
     }
     if (frame % kSampleStride != 0) continue;
 
-    std::vector<int> prey, predators;
+    // 採点するのは主役（最初の種）の群れ。別の種は混ざり具合だけを見る。
+    std::vector<int> prey, predators, others;
     glm::vec3 centroid(0.0f);
     for (std::size_t i = 0; i < count; ++i) {
       if (species[buffers.speciesIds[i]].isPredator) {
         predators.push_back(static_cast<int>(i));
+      } else if (buffers.speciesIds[i] != 0) {
+        others.push_back(static_cast<int>(i));
       } else {
         prey.push_back(static_cast<int>(i));
         centroid += buffers.positions[i];
@@ -314,6 +321,15 @@ int main(int argc, char **argv) {
 
     const SchoolShape shape =
         measureShape(buffers.positions, buffers.velocities, prey);
+    int mixedCount = 0;
+    for (int other : others) {
+      int near = 0;
+      for (int i : prey)
+        near += glm::distance2(buffers.positions[other], buffers.positions[i]) < 0.36f;
+      mixedCount += near >= kNeighborCount;
+    }
+    if (!others.empty())
+      mixed.push_back(double(mixedCount) / double(others.size()));
     groups.push_back(shape.groups);
     largestShare.push_back(shape.largestShare);
     milling.push_back(shape.milling);
@@ -394,6 +410,7 @@ int main(int argc, char **argv) {
             << ",\"predator_clearance\":" << mean(clearance)
             << ",\"groups\":" << mean(groups)
             << ",\"largest_share\":" << mean(largestShare)
+            << ",\"mixed_ratio\":" << mean(mixed)
             << ",\"milling\":" << mean(milling)
             << ",\"polarization\":" << mean(polarization)
             << ",\"alarmed_ratio\":" << mean(alarmed)

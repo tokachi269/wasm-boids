@@ -382,19 +382,42 @@ static void collectSchoolMass(const std::vector<SpatialGroup> &groups) {
   }
 }
 
+// 捕食者を恐れない大きさの種は襲われない。
+static bool isHuntable(const SpeciesParams &params) {
+  return !params.isPredator && params.predatorAlertRadius > 0.0f;
+}
+
 struct PerceivedSchool {
   glm::vec3 center;
   float radius; // 重心からの二乗平均距離
+  glm::vec3 avoidance; // 別の種のまとまりから離れる向き (長さ 0〜1)
 };
 
 // 見える範囲の仲間のまとまり。近い仲間ほど重く見る。
-static PerceivedSchool perceiveSchool(const SpatialGroup &group, float range) {
+static PerceivedSchool
+perceiveSchool(const SpatialGroup &group, float range,
+               const std::vector<SpeciesParams> &speciesParams) {
+  constexpr float kOtherSpeciesRange = 2.5f;
+  glm::vec3 avoidance(0.0f);
   glm::vec3 sum(0.0f);
   float squareSum = 0.0f;
   float weightSum = 0.0f;
   for (const SchoolMassCell &mass : schoolMassCells) {
-    if (mass.speciesId != group.speciesId) continue;
     const float distanceSq = glm::distance2(mass.center, group.center);
+    if (mass.speciesId != group.speciesId) {
+      // 捕食者との関係は脅威と追跡で扱う。少ない側ほど大きく譲る。
+      if (distanceSq >= kOtherSpeciesRange * kOtherSpeciesRange ||
+          distanceSq < 1e-6f || speciesParams[mass.speciesId].isPredator ||
+          speciesParams[group.speciesId].isPredator) {
+        continue;
+      }
+      const float distance = glm::sqrt(distanceSq);
+      const float yielding =
+          mass.weight / (mass.weight + static_cast<float>(group.count));
+      avoidance += (group.center - mass.center) *
+                   (yielding * (1.0f - distance / kOtherSpeciesRange) / distance);
+      continue;
+    }
     if (distanceSq >= range * range) continue;
     const float weight = mass.weight * (1.0f - glm::sqrt(distanceSq) / range);
     const glm::vec3 offset = mass.center - group.center;
@@ -402,10 +425,12 @@ static PerceivedSchool perceiveSchool(const SpatialGroup &group, float range) {
     squareSum += distanceSq * weight;
     weightSum += weight;
   }
-  if (weightSum <= 1e-6f) return {group.center, group.radius};
+  const float avoidanceLength = glm::length(avoidance);
+  if (avoidanceLength > 1.0f) avoidance /= avoidanceLength;
+  if (weightSum <= 1e-6f) return {group.center, group.radius, avoidance};
   const glm::vec3 offset = sum / weightSum;
   const float variance = squareSum / weightSum - glm::length2(offset);
-  return {group.center + offset, glm::sqrt(glm::max(variance, 0.0f))};
+  return {group.center + offset, glm::sqrt(glm::max(variance, 0.0f)), avoidance};
 }
 
 static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
@@ -1427,7 +1452,8 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
   const float leafTau = leafParams.tau;
   const SimulationTuningParams &tuning = gSimulationTuning;
   const PerceivedSchool seenSchool =
-      perceiveSchool(group, glm::max(tuning.schoolSightRange, 1e-3f));
+      perceiveSchool(group, glm::max(tuning.schoolSightRange, 1e-3f),
+                     globalSpeciesParams);
   const glm::vec3 seenSchoolCenter = seenSchool.center;
   // 遊泳域の端では、個体ごとではなく見えている仲間のまとまりごとに向きを変える。
   glm::vec3 boundarySteer(0.0f);
@@ -1442,6 +1468,10 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
                                   tuning.softBoundaryStart + 1e-3f),
                          boundaryDistance));
   }
+  // 別の種とは混ざらず、すれ違うように避ける。
+  constexpr float kOtherSpeciesSteer = 8.0f;
+  const glm::vec3 schoolSteer =
+      boundarySteer + seenSchool.avoidance * kOtherSpeciesSteer;
 
   for (std::size_t index = 0; index < localCount; ++index) {
     // -------------------------------------------------------
@@ -1467,7 +1497,7 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
     const glm::vec3 schoolCohesion =
         inward * (selfParams.schoolCohesion * edgeness /
                   glm::max(inwardDistance, 1e-4f));
-    buf->accelerations[gIdx] += boundarySteer;
+    buf->accelerations[gIdx] += schoolSteer;
     // 近接回避は距離ベースの軽量反発で扱う。
     // - 近傍ごとの高コスト計算や、相手状態の更新は避けて並列性を保つ。
     float threatLevel = glm::clamp(buf->predatorThreats[gIdx], 0.0f, 1.0f);
@@ -1510,7 +1540,7 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
           const int tgtSpecies = buf->speciesIds[tgtIdx];
           if (tgtSpecies < 0 ||
               tgtSpecies >= static_cast<int>(globalSpeciesParams.size()) ||
-              globalSpeciesParams[tgtSpecies].isPredator) {
+              !isHuntable(globalSpeciesParams[tgtSpecies])) {
             targetInvalid = true;
           }
         }
@@ -1538,7 +1568,7 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
           for (int preySid = 0;
                preySid < static_cast<int>(globalSpeciesParams.size());
                ++preySid) {
-            if (globalSpeciesParams[preySid].isPredator) {
+            if (!isHuntable(globalSpeciesParams[preySid])) {
               continue;
             }
             const auto *clusters = simulation.getSpeciesClusters(preySid);
