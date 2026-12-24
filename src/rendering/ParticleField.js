@@ -304,7 +304,8 @@ void main() {
 
   float fadeT = clamp((dist - uFadeNear) / max(uFadeFar - uFadeNear, 1e-3), 0.0, 1.0);
   float groundMask = smoothstep(uGroundHeight, uGroundHeight + 0.75, pos.y);
-  float fade = (1.0 - fadeT) * screenMask * rangeMask * forwardMask * groundMask;
+  float nearMask = smoothstep(0.4, 1.5, dist); // 目の前で大きく広がる粒を消す
+  float fade = (1.0 - fadeT) * screenMask * rangeMask * forwardMask * groundMask * nearMask;
   vFade = fade;
   vColorMix = fade;
 
@@ -328,7 +329,8 @@ out vec4 fragColor;
 
 void main() {
   vec2 coord = gl_PointCoord - vec2(0.5);
-  float falloff = exp(-8.0 * dot(coord, coord));
+  float radius2 = 4.0 * dot(coord, coord); // 1 で絵の端
+  float falloff = exp(-2.0 * radius2) * (1.0 - smoothstep(0.4, 1.0, radius2));
   float alpha = vFade * falloff * 0.6;
   if (alpha < 0.004) {
     discard;
