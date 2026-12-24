@@ -330,14 +330,12 @@ update({
     const dz = pz - camZ;
     // 高負荷を避けるため距離で LOD を切り替える
     const distSq = dx * dx + dy * dy + dz * dz;
-    // 停止中は、カメラ操作だけでHighからLowへ切り替わらないよう直前のLODを維持する。
+    // 停止中は、カメラが離れてもHighからLowへは落とさない。近づいた個体はHighへ上げる。
     // 未初期化(0)はHighとして扱い、停止したまま生成された個体もLowへ落とさない。
     const previousLod = lodFlags?.[stableId] ?? 0;
     const isNear = isLarge ? true : this.forceLowLod
       ? false
-      : preserveLod
-        ? previousLod !== 2
-        : distSq < this.lodNearDistanceSq;
+      : distSq < this.lodNearDistanceSq || (preserveLod && previousLod !== 2);
     const isMid = !isNear && distSq < this.lodMidDistanceSq;
     const animateTail = tailEnabled && (isNear || (!largeFlockMode && isMid));
 
