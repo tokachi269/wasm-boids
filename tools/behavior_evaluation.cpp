@@ -13,7 +13,10 @@
 #include <glm/gtx/norm.hpp>
 #include <iostream>
 #include <map>
+#include <numeric>
+#include <random>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -45,6 +48,76 @@ double deviation(const std::vector<double> &values) {
                         : std::sqrt(sum / static_cast<double>(values.size()));
 }
 
+struct SchoolShape {
+  int groups = 0;            // 全体の5%以上を含む塊の数
+  double largestShare = 0.0; // 最大の塊に含まれる割合
+  double milling = 0.0;      // 最大の塊が中心軸まわりに回る度合い (0〜1)
+  double polarization = 0.0; // 最大の塊が同じ向きへ進む度合い (0〜1)
+};
+
+// kGroupLink 以内でつながる魚を1つの塊とみなす。
+template <typename Vectors>
+SchoolShape measureShape(const Vectors &positions,
+                         const Vectors &velocities,
+                         const std::vector<int> &prey) {
+  constexpr float kGroupLink = 0.6f;
+  const auto keyOf = [](int x, int y, int z) {
+    return (int64_t(x + 100000) << 42) | (int64_t(y + 100000) << 21) |
+           int64_t(z + 100000);
+  };
+  const auto cellOf = [&](const glm::vec3 &p) {
+    return glm::ivec3(glm::floor(p / kGroupLink));
+  };
+  std::vector<int> parent(prey.size());
+  std::iota(parent.begin(), parent.end(), 0);
+  const auto rootOf = [&](int i) {
+    while (parent[i] != i) i = parent[i] = parent[parent[i]];
+    return i;
+  };
+  std::unordered_map<int64_t, std::vector<int>> cells;
+  for (int i = 0; i < int(prey.size()); ++i) {
+    const glm::vec3 &p = positions[prey[i]];
+    const glm::ivec3 cell = cellOf(p);
+    for (int x = -1; x <= 1; ++x)
+      for (int y = -1; y <= 1; ++y)
+        for (int z = -1; z <= 1; ++z) {
+          const auto it = cells.find(keyOf(cell.x + x, cell.y + y, cell.z + z));
+          if (it == cells.end()) continue;
+          for (int other : it->second) {
+            if (rootOf(i) != rootOf(other) &&
+                glm::distance2(p, positions[prey[other]]) <
+                    kGroupLink * kGroupLink)
+              parent[rootOf(i)] = rootOf(other);
+          }
+        }
+    cells[keyOf(cell.x, cell.y, cell.z)].push_back(i);
+  }
+  std::map<int, std::vector<int>> members;
+  for (int i = 0; i < int(prey.size()); ++i)
+    members[rootOf(i)].push_back(prey[i]);
+  SchoolShape shape;
+  const std::vector<int> *largest = nullptr;
+  for (const auto &[root, group] : members) {
+    if (group.size() * 20 >= prey.size()) ++shape.groups;
+    if (!largest || group.size() > largest->size()) largest = &group;
+  }
+  glm::vec3 center(0.0f), heading(0.0f), rotation(0.0f);
+  for (int i : *largest) center += positions[i];
+  center /= float(largest->size());
+  for (int i : *largest) {
+    const glm::vec3 radial = positions[i] - center;
+    const float radius = glm::length(radial), speed = glm::length(velocities[i]);
+    if (radius < 1e-5f || speed < 1e-6f) continue;
+    const glm::vec3 direction = velocities[i] / speed;
+    heading += direction;
+    rotation += glm::cross(radial / radius, direction);
+  }
+  shape.largestShare = double(largest->size()) / double(prey.size());
+  shape.milling = glm::length(rotation) / float(largest->size());
+  shape.polarization = glm::length(heading) / float(largest->size());
+  return shape;
+}
+
 using Setter = std::function<void(float)>;
 
 std::map<std::string, Setter> speciesSetters(SpeciesParams &p) {
@@ -64,7 +137,7 @@ std::map<std::string, Setter> speciesSetters(SpeciesParams &p) {
       {"tau", [&](float v) { p.tau = v; }},
       {"horizontalTorque", [&](float v) { p.horizontalTorque = v; }},
       {"predatorAlertRadius", [&](float v) { p.predatorAlertRadius = v; }},
-      {"schoolPullEnabled", [&](float v) { p.schoolPullEnabled = v != 0.0f; }},
+      {"schoolCohesion", [&](float v) { p.schoolCohesion = v; }},
       {"isPredator", [&](float v) { p.isPredator = v != 0.0f; }},
   };
 }
@@ -74,14 +147,9 @@ std::map<std::string, Setter> tuningSetters(SimulationTuningParams &t) {
       {"threatDecay", [&](float v) { t.threatDecay = v; }},
       {"maxEscapeWeight", [&](float v) { t.maxEscapeWeight = v; }},
       {"baseEscapeStrength", [&](float v) { t.baseEscapeStrength = v; }},
-      {"schoolPullCoefficient", [&](float v) { t.schoolPullCoefficient = v; }},
-      {"schoolPullStartDistance",
-       [&](float v) { t.schoolPullStartDistance = v; }},
-      {"schoolPullFullDistance",
-       [&](float v) { t.schoolPullFullDistance = v; }},
-      {"schoolPullDenseScale", [&](float v) { t.schoolPullDenseScale = v; }},
       {"interactionStepFrames",
        [&](float v) { t.interactionStepFrames = static_cast<int>(v); }},
+      {"schoolSightRange", [&](float v) { t.schoolSightRange = v; }},
       {"alarmRelay", [&](float v) { t.alarmRelay = v; }},
       {"startleInterval", [&](float v) { t.startleInterval = v; }},
       {"escapeSpeedScale", [&](float v) { t.escapeSpeedScale = v; }},
@@ -97,6 +165,7 @@ std::map<std::string, Setter> tuningSetters(SimulationTuningParams &t) {
 int main(int argc, char **argv) {
   uint32_t seed = 1;
   float seconds = 60.0f;
+  bool randomStart = false; // 既定の初速を捨て、ばらばらの向きから始める
   std::vector<SpeciesParams> species;
 
   for (int i = 1; i < argc; ++i) {
@@ -117,6 +186,8 @@ int main(int argc, char **argv) {
       seed = static_cast<uint32_t>(value);
     } else if (key == "seconds") {
       seconds = value;
+    } else if (key == "randomStart") {
+      randomStart = value != 0.0f;
     } else if (owner == "tuning") {
       auto setters = tuningSetters(gSimulationTuning);
       const auto it = setters.find(field);
@@ -156,11 +227,21 @@ int main(int argc, char **argv) {
   auto &buffers = simulation.getBuffersMutable();
   const std::size_t count = buffers.positions.size();
   std::vector<glm::vec3> previousDirection(count, glm::vec3(0.0f));
+  if (randomStart) {
+    std::mt19937 random(seed);
+    std::normal_distribution<float> normal;
+    for (glm::vec3 &velocity : buffers.velocities) {
+      const float speed = glm::length(velocity);
+      const glm::vec3 direction(normal(random), normal(random), normal(random));
+      velocity = direction / glm::max(glm::length(direction), 1e-6f) * speed;
+    }
+  }
 
   double convergenceSeconds = -1.0;
   std::vector<double> order, stragglers, centroidDistance, farthest, spread;
   std::vector<double> speeds, turnRates, calmSpeeds, nearSpeeds, clearance;
   std::vector<double> alarmed, alarmedBeyondSight, spacing;
+  std::vector<double> groups, largestShare, milling, polarization;
 
   for (int frame = 1; frame <= frames; ++frame) {
     simulation.update(kDt);
@@ -231,6 +312,12 @@ int main(int argc, char **argv) {
       convergenceSeconds = frame * kDt;
     if (!lateHalf) continue;
 
+    const SchoolShape shape =
+        measureShape(buffers.positions, buffers.velocities, prey);
+    groups.push_back(shape.groups);
+    largestShare.push_back(shape.largestShare);
+    milling.push_back(shape.milling);
+    polarization.push_back(shape.polarization);
     order.push_back(localOrder);
     stragglers.push_back(lonelyRatio);
     centroidDistance.push_back(glm::length(centroid));
@@ -305,6 +392,10 @@ int main(int argc, char **argv) {
             << ",\"escape_speed_ratio\":"
             << (calm > 0 ? percentile(nearSpeeds, 0.5) / calm : 0)
             << ",\"predator_clearance\":" << mean(clearance)
+            << ",\"groups\":" << mean(groups)
+            << ",\"largest_share\":" << mean(largestShare)
+            << ",\"milling\":" << mean(milling)
+            << ",\"polarization\":" << mean(polarization)
             << ",\"alarmed_ratio\":" << mean(alarmed)
             << ",\"alarm_relay_ratio\":" << mean(alarmedBeyondSight) << "}\n";
   return 0;

@@ -65,7 +65,7 @@
 
         <div class="setting-row">
           <label :title="settingHelp.separation">分離<br />(Separation):</label>
-          <input type="range" v-model.number="settings.separation" min="0" max="2" step="0.01" :title="settingHelp.separation" />
+          <input type="range" v-model.number="settings.separation" min="0" max="6" step="0.01" :title="settingHelp.separation" />
           <span v-if="!editingSeparation" class="editable-value" @click="startEditSeparation" :title="settingHelp.separation + '（クリックして編集）'">{{ settings.separation }}</span>
           <input v-else ref="separationInput" class="value-input" type="number" v-model.number="settings.separation" min="0" max="10" step="0.01" @blur="stopEditSeparation" @keyup.enter="stopEditSeparation" :title="settingHelp.separation" />
         </div>
@@ -79,7 +79,7 @@
 
         <div class="setting-row">
           <label :title="settingHelp.alignment">整列<br />(Alignment):</label>
-          <input type="range" v-model.number="settings.alignment" min="0" max="12" step="0.01" :title="settingHelp.alignment" />
+          <input type="range" v-model.number="settings.alignment" min="0" max="20" step="0.01" :title="settingHelp.alignment" />
           <span v-if="!editingAlignment" class="editable-value" @click="startEditAlignment" :title="settingHelp.alignment + '（クリックして編集）'">{{ settings.alignment }}</span>
           <input v-else ref="alignmentInput" class="value-input" type="number" v-model.number="settings.alignment" min="0" max="20" step="0.01" @blur="stopEditAlignment" @keyup.enter="stopEditAlignment" :title="settingHelp.alignment" />
         </div>
@@ -99,9 +99,9 @@
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.schoolPullEnabled">大クラスタ引力を反映<br />(School Pull Enabled):</label>
-          <input type="checkbox" v-model="settings.schoolPullEnabled" :title="settingHelp.schoolPullEnabled" />
-          <span :title="settingHelp.schoolPullEnabled">{{ settings.schoolPullEnabled }}</span>
+          <label :title="settingHelp.schoolCohesion">群れのまとまり<br />(School Cohesion):</label>
+          <input type="range" v-model.number="settings.schoolCohesion" min="0" max="20" step="0.1" :title="settingHelp.schoolCohesion" />
+          <input class="value-input" type="number" v-model.number="settings.schoolCohesion" min="0" step="0.1" :title="settingHelp.schoolCohesion" />
         </div>
 
         <div class="setting-row">
@@ -190,7 +190,7 @@ const settingHelp = {
   alignment: '進行方向を揃える強さ。大きいほど同じ向きに泳ぐ。',
   alignmentRange: '整列を効かせる距離。近い仲間だけを見るか、少し遠くまで見るかが変わる。',
   predatorAlertRadius: '捕食者に反応し始める距離。大きいほど早めに逃げる。',
-  schoolPullEnabled: 'この種族に対して大クラスタ引力係数を使うかどうか。OFF にすると大群側へ寄る補助だけ止まる。',
+  schoolCohesion: '群れの端にいる魚が内側へ向く強さ。大きいほど密な玉になり、小さいほどほどけやすい。',
   maxSpeed: '平常時に泳ぐ速さの目安。逃避時はこの値に「逃避速度倍率」を掛けた速さまで上がる。',
   maxTurnAngle: '平常時に曲がる速さの上限。泳ぐ速さには影響されない。驚いたときは自動で最大5倍まで上がる。',
   maxNeighbors: '近傍として見る最大数。小さいと局所的、大きいと全体的な動きになる。',

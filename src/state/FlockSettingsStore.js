@@ -5,7 +5,7 @@ const STORAGE_KEY = 'boids_settings';
 // - 重大な挙動変更（パラメータの意味変更/追加/削除）が入った場合に +1 する。
 // - メジャーが一致しない（または未保存=旧ユーザ）場合は、localStorage の設定を使わず
 //   デフォルト設定で上書きし、再アクセス時の「変な動き」を防ぐ。
-const SETTINGS_SCHEMA_MAJOR_VERSION = 3;
+const SETTINGS_SCHEMA_MAJOR_VERSION = 4;
 const STORAGE_VERSION_KEY = 'boids_settings_schema_major';
 const DEFAULT_SPECIES_FALLBACK = {
   species: 'Species',
@@ -28,7 +28,7 @@ const DEFAULT_SPECIES_FALLBACK = {
   predatorAlertRadius: 1,
   isPredator: false,
   speciesId: 0,
-  schoolPullEnabled: true,
+  schoolCohesion: 6,
 };
 
 /**
@@ -378,7 +378,7 @@ function sanitizeSpeciesEntry(entry = {}, fallback = DEFAULT_SPECIES_FALLBACK) {
   const speciesName = typeof merged.species === 'string' ? merged.species.trim() : '';
   result.species = speciesName || base.species || DEFAULT_SPECIES_FALLBACK.species;
   result.isPredator = Boolean(merged.isPredator);
-  result.schoolPullEnabled = Boolean(merged.schoolPullEnabled);
+  result.schoolCohesion = Math.max(0, toFinite(merged.schoolCohesion, base.schoolCohesion ?? 0));
 
   return result;
 }

@@ -40,14 +40,7 @@ SimulationTuningParams getSimulationTuningParams() {
 void setSimulationTuningParams(const SimulationTuningParams &params) {
     gSimulationTuning = params;
     gSimulationTuning.maxEscapeWeight = std::clamp(gSimulationTuning.maxEscapeWeight, 0.0f, 1.0f);
-    gSimulationTuning.schoolPullCoefficient = std::max(gSimulationTuning.schoolPullCoefficient, 0.0f);
-    gSimulationTuning.schoolPullStartDistance =
-      std::max(gSimulationTuning.schoolPullStartDistance, 0.0f);
-    gSimulationTuning.schoolPullFullDistance = std::max(
-      gSimulationTuning.schoolPullFullDistance,
-      gSimulationTuning.schoolPullStartDistance + 1e-3f);
-    gSimulationTuning.schoolPullDenseScale =
-      std::clamp(gSimulationTuning.schoolPullDenseScale, 0.0f, 1.0f);
+    gSimulationTuning.schoolSightRange = std::max(gSimulationTuning.schoolSightRange, 0.0f);
     gSimulationTuning.interactionStepFrames =
       std::clamp(gSimulationTuning.interactionStepFrames, 1, 4);
 
@@ -129,17 +122,14 @@ value_object<SpeciesParams>("SpeciesParams")
     .field("bodyTailLength", &SpeciesParams::bodyTailLength)
     .field("bodyRadius", &SpeciesParams::bodyRadius)
     .field("predatorAlertRadius", &SpeciesParams::predatorAlertRadius)
-    .field("isPredator", &SpeciesParams::isPredator)
-    .field("schoolPullEnabled", &SpeciesParams::schoolPullEnabled);
+    .field("schoolCohesion", &SpeciesParams::schoolCohesion)
+    .field("isPredator", &SpeciesParams::isPredator);
 
 value_object<SimulationTuningParams>("SimulationTuningParams")
     .field("threatDecay", &SimulationTuningParams::threatDecay)
     .field("maxEscapeWeight", &SimulationTuningParams::maxEscapeWeight)
     .field("baseEscapeStrength", &SimulationTuningParams::baseEscapeStrength)
-    .field("schoolPullCoefficient", &SimulationTuningParams::schoolPullCoefficient)
-    .field("schoolPullStartDistance", &SimulationTuningParams::schoolPullStartDistance)
-    .field("schoolPullFullDistance", &SimulationTuningParams::schoolPullFullDistance)
-    .field("schoolPullDenseScale", &SimulationTuningParams::schoolPullDenseScale)
+    .field("schoolSightRange", &SimulationTuningParams::schoolSightRange)
     .field("interactionStepFrames", &SimulationTuningParams::interactionStepFrames)
     .field("alarmRelay", &SimulationTuningParams::alarmRelay)
     .field("startleInterval", &SimulationTuningParams::startleInterval)

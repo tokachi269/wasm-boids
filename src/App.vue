@@ -12,6 +12,15 @@
               @remove="removeSpecies(i)"
             />
           </div>
+          <div class="school-shapes">
+            <span>群れの形</span>
+            <button
+              v-for="(shape, key) in SCHOOL_SHAPES"
+              :key="key"
+              type="button"
+              @click="applySchoolShape(shape)"
+            >{{ shape.label }}</button>
+          </div>
           <button class="add-species-button" @click="addSpecies">
             種族を追加
           </button>
@@ -80,38 +89,9 @@
                   />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.schoolPullCoefficient">大クラスタ引力係数<br />(schoolPullCoefficient):</label>
-                  <input
-                    type="range"
-                    min="0"
-                    max="0.001"
-                    step="0.000001"
-                    v-model.number="systemSettings.schoolPullCoefficient"
-                    :title="tuningHelp.schoolPullCoefficient"
-                  />
-                  <input
-                    class="value-input"
-                    type="number"
-                    min="0"
-                    step="0.000001"
-                    v-model.number="systemSettings.schoolPullCoefficient"
-                    :title="tuningHelp.schoolPullCoefficient"
-                  />
-                </div>
-                <div class="setting-row">
-                  <label :title="tuningHelp.schoolPullStartDistance">引力開始距離<br />(Pull Start):</label>
-                  <input type="range" min="0" max="60" step="0.5" v-model.number="systemSettings.schoolPullStartDistance" :title="tuningHelp.schoolPullStartDistance" />
-                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.schoolPullStartDistance" :title="tuningHelp.schoolPullStartDistance" />
-                </div>
-                <div class="setting-row">
-                  <label :title="tuningHelp.schoolPullFullDistance">最大引力距離<br />(Pull Full):</label>
-                  <input type="range" min="1" max="100" step="0.5" v-model.number="systemSettings.schoolPullFullDistance" :title="tuningHelp.schoolPullFullDistance" />
-                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.schoolPullFullDistance" :title="tuningHelp.schoolPullFullDistance" />
-                </div>
-                <div class="setting-row">
-                  <label :title="tuningHelp.schoolPullDenseScale">密集時引力倍率<br />(Dense Scale):</label>
-                  <input type="range" min="0" max="1" step="0.01" v-model.number="systemSettings.schoolPullDenseScale" :title="tuningHelp.schoolPullDenseScale" />
-                  <input class="value-input" type="number" min="0" max="1" step="0.01" v-model.number="systemSettings.schoolPullDenseScale" :title="tuningHelp.schoolPullDenseScale" />
+                  <label :title="tuningHelp.schoolSightRange">仲間が見える距離<br />(School Sight):</label>
+                  <input type="range" min="2" max="30" step="0.5" v-model.number="systemSettings.schoolSightRange" :title="tuningHelp.schoolSightRange" />
+                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.schoolSightRange" :title="tuningHelp.schoolSightRange" />
                 </div>
                 <div class="setting-row">
                   <label :title="tuningHelp.escapeSpeedScale">逃避速度倍率<br />(Escape Speed):</label>
@@ -358,7 +338,7 @@ import {
   OCEAN_SUN_DIRECTION,
   OceanSurface,
 } from "./rendering/OceanBackdrop.js";
-import { DEFAULT_SPECIES, DEFAULT_TUNING } from "./state/flockDefaults.mjs";
+import { DEFAULT_SPECIES, DEFAULT_TUNING, SCHOOL_SHAPES } from "./state/flockDefaults.mjs";
 import { ParticleField } from "./rendering/ParticleField.js";
 import {
   UNDERWATER_MEDIUM_GLSL,
@@ -514,10 +494,7 @@ const tuningHelp = {
   softBoundaryStart: '中心からこの距離を超えると、少しずつ中心へ向きを変え始めます。',
   softBoundaryRadius: 'この距離で中心へ戻す強さが最大になります。0で遊泳域の制限がなくなります。',
   softBoundarySteer: '遊泳域の外へ出た魚を戻す強さ。',
-  schoolPullCoefficient: '大きな群れ（大クラスタ）へ引き寄せる強さ。大きいほど大群にまとまりやすいです。',
-  schoolPullStartDistance: '大クラスタ中心からこの距離までは引力を掛けません。',
-  schoolPullFullDistance: 'この距離で設定した大クラスタ引力が最大になります。',
-  schoolPullDenseScale: '近傍が十分いる個体へ残す引力の倍率です。0なら密集時は無効、1なら密度を無視します。',
+  schoolSightRange: '仲間のまとまりが見える距離。大きいほど、離れた塊どうしが合流しやすくなります。',
   interactionStepFrames: '近傍相互作用を何stepに1回再計算するかを指定します。位置・速度・旋回は毎step更新し、間のstepでは直前の力を保持します。',
 };
 
@@ -580,6 +557,14 @@ function updateSystemSettings(newValues) {
   const payload = sanitizeTuningParams(newValues);
   syncSystemSettings(payload);
   return payload;
+}
+
+// 群れの形を切り替える。係数だけを変えるので、泳いでいる群れがそのまま変形する。
+function applySchoolShape(shape) {
+  for (const entry of settings) {
+    if (!entry.isPredator) Object.assign(entry, shape.species);
+  }
+  Object.assign(systemSettings, shape.tuning);
 }
 
 // wasm 側へ現在のシミュレーション調整パラメータを送信する。
@@ -3534,6 +3519,14 @@ watch([showUnitSpheres, showUnitLines], ([newSpheres, newLines]) => {
 .behavior-inspector-controls .value-input {
   width: 72px;
   margin-left: 6px;
+}
+
+.school-shapes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em;
+  margin-bottom: 1em;
 }
 
 .add-species-button {

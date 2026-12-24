@@ -1449,14 +1449,10 @@ void BoidSimulation::initializeBoids(
     if (speciesCount > 0) {
       const glm::vec3 meanVelocity = speciesVelocitySum / float(speciesCount);
       for (int i = 0; i < speciesCount; ++i) {
-        // 乱数の微小速度から向きを揃え直す待ち時間をなくすため、
-        // 最初から中心の周りを緩く回る向きで泳がせる。
-        const glm::vec3 p = buf.positions[speciesBegin + i];
-        const glm::vec3 swirl =
-            glm::vec3(-p.z, 0.0f, p.x) /
-            glm::max(glm::sqrt(p.x * p.x + p.z * p.z), 1e-3f);
-        buf.velocities[speciesBegin + i] +=
-            swirl * species.maxSpeed - meanVelocity;
+        // 向きは乱数のまま、速さだけ最初から巡航速度にする。
+        glm::vec3 &velocity = buf.velocities[speciesBegin + i];
+        velocity -= meanVelocity;
+        velocity *= species.maxSpeed / glm::max(glm::length(velocity), 1e-6f);
       }
     }
   }

@@ -1,6 +1,7 @@
 // 群れの挙動を数値で採点し、必要なら自動で調整値を探索する。
 //   node scripts/evaluate-behavior.mjs                      既定値を採点
 //   node scripts/evaluate-behavior.mjs species0.alignment=4 一部だけ変えて採点
+//   node scripts/evaluate-behavior.mjs --shape=mill          群れの形を選んで採点
 //   node scripts/evaluate-behavior.mjs --tune=5 species0.alignment species0.cohesion
 //                                                           指定項目を5世代探索
 import { execFile } from 'node:child_process';
@@ -8,7 +9,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_SPECIES, DEFAULT_TUNING } from '../src/state/flockDefaults.mjs';
+import { DEFAULT_SPECIES, DEFAULT_TUNING, SCHOOL_SHAPES } from '../src/state/flockDefaults.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const executable = path.join(root, 'build-native', 'behavior_evaluation.exe');
@@ -23,6 +24,13 @@ for (const argument of process.argv.slice(2)) {
   const [key, value] = argument.split('=');
   if (key.startsWith('--')) {
     const name = key.slice(2);
+    if (name === 'shape') {
+      const shape = SCHOOL_SHAPES[value];
+      if (!shape) throw new Error(`不明な形: ${value}`);
+      for (const [field, v] of Object.entries(shape.species)) overrides[`species0.${field}`] = v;
+      for (const [field, v] of Object.entries(shape.tuning)) overrides[`tuning.${field}`] = v;
+      continue;
+    }
     if (!(name in options) || !Number.isFinite(Number(value))) {
       throw new Error(`不明なオプション: ${argument}`);
     }
@@ -41,6 +49,7 @@ const TARGETS = {
   straggler_ratio: [0, 0.02, 0.1, 2], // はぐれない
   centroid_distance_max: [0, 7, 12, 2], // 群れが画面から離れない
   farthest_max: [0, 20, 20, 1.5],
+  groups: [1, 1.3, 1, 2], // 捕食者がいても1つの群れとして見える
   spread_mean: [2.5, 7, 5, 1],
   spread_variation: [0.06, 0.4, 0.06, 1], // 群れの形が変わり続ける
   nearest_spacing: [0.2, 0.6, 0.2, 1], // 重ならず、離れすぎない
@@ -123,7 +132,13 @@ function report(result) {
     const part = average(result.scores.map((score) => score.parts[key]));
     console.log(`${key.padEnd(23)} ${values}  ${(part * 100).toFixed(0).padStart(4)}%`);
   }
+  for (const key of DESCRIPTIONS) {
+    console.log(`${key.padEnd(23)} ${result.runs.map((run) => run[key].toFixed(3).padStart(8)).join(' ')}`);
+  }
 }
+
+// 形の違いを示すだけで、良し悪しは採点しない。
+const DESCRIPTIONS = ['milling', 'polarization', 'largest_share'];
 
 function currentValue(key) {
   if (key in overrides) return overrides[key];

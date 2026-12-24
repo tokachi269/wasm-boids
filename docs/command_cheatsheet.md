@@ -51,6 +51,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-native-benchmark
 npm run evaluate
 npm run evaluate -- species0.alignment=4 tuning.alarmRelay=0.8
 npm run evaluate -- --seconds=180 --count=1500 --seeds=2
+npm run evaluate -- --shape=mill
 npm run evaluate -- --tune=5 species0.alignment species0.cohesion
 ```
 

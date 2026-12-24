@@ -432,20 +432,17 @@ export class WasmtimeBridge {
       threatDecay: toNumber(params.threatDecay, 1.0),
       maxEscapeWeight: toNumber(params.maxEscapeWeight, 0.6),
       baseEscapeStrength: toNumber(params.baseEscapeStrength, 6.0),
-      schoolPullCoefficient: Math.max(0, toNumber(params.schoolPullCoefficient, 0.0002)),
-      schoolPullStartDistance: Math.max(0, toNumber(params.schoolPullStartDistance, 2.5)),
-      schoolPullFullDistance: Math.max(0, toNumber(params.schoolPullFullDistance, 3.0)),
-      schoolPullDenseScale: Math.max(0, Math.min(1, toNumber(params.schoolPullDenseScale, 0.16))),
+      schoolSightRange: Math.max(0, toNumber(params.schoolSightRange, 22)),
       interactionStepFrames: Math.max(1, Math.min(4, Math.round(toNumber(params.interactionStepFrames, 2)))),
 
       // 散らばり過ぎ防止（固定ワールド原点を基準にした見えないソフト境界）。
-      softBoundaryRadius: Math.max(0, toNumber(params.softBoundaryRadius, 14)),
-      softBoundaryStart: Math.max(0, toNumber(params.softBoundaryStart, 6)),
+      softBoundaryRadius: Math.max(0, toNumber(params.softBoundaryRadius, 20)),
+      softBoundaryStart: Math.max(0, toNumber(params.softBoundaryStart, 10)),
       softBoundarySteer: Math.max(0, toNumber(params.softBoundarySteer, 8)),
 
-      alarmRelay: toNumber(params.alarmRelay, 0.88),
+      alarmRelay: toNumber(params.alarmRelay, 0.7),
       startleInterval: toNumber(params.startleInterval, 5),
-      escapeSpeedScale: toNumber(params.escapeSpeedScale, 3),
+      escapeSpeedScale: toNumber(params.escapeSpeedScale, 2.3),
       currentStrength: toNumber(params.currentStrength, 0.6),
     });
   }
@@ -931,10 +928,7 @@ function buildSpeciesParams(wasm, settings) {
       bodyRadius: toNumber(raw.bodyRadius, 0.035),
       predatorAlertRadius: toNumber(raw.predatorAlertRadius, 1.0),
       isPredator: Boolean(raw.isPredator),
-      schoolPullEnabled:
-        typeof raw.schoolPullEnabled === 'boolean'
-          ? raw.schoolPullEnabled
-          : !Boolean(raw.isPredator),
+      schoolCohesion: Math.max(0, toNumber(raw.schoolCohesion, 0)),
     });
   });
 

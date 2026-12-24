@@ -549,10 +549,6 @@ void NativeSimulation::runBenchmark() {
   const auto diagnostics = world_.interactionDiagnostics();
   output << "},\"interaction_diagnostics\":{"
          << "\"boids_processed\":" << diagnostics.boidsProcessed
-         << ",\"school_candidates_visited\":" << diagnostics.schoolCandidatesVisited
-         << ",\"school_candidates_eligible\":" << diagnostics.schoolCandidatesEligible
-         << ",\"school_associations\":" << diagnostics.schoolAssociations
-         << ",\"school_influence_positive\":" << diagnostics.schoolInfluencePositive
          << ",\"cached_entries_validated\":" << diagnostics.cachedEntriesValidated
          << ",\"cached_entries_removed\":" << diagnostics.cachedEntriesRemoved
          << ",\"leaf_candidates_checked\":" << diagnostics.leafCandidatesChecked
@@ -575,7 +571,6 @@ void NativeSimulation::runBenchmark() {
          << ",\"penetration_tests\":" << diagnostics.penetrationTests
          << ",\"penetrations\":" << diagnostics.penetrations
          << ",\"forward_normalizations\":" << diagnostics.forwardNormalizations
-         << ",\"school_distance_square_roots\":" << diagnostics.schoolDistanceSquareRoots
          << ",\"neighbor_distance_square_roots\":" << diagnostics.neighborDistanceSquareRoots
          << ",\"force_normalizations\":" << diagnostics.forceNormalizations
          << ",\"neighbor_count_histogram\":[";
