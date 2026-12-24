@@ -1675,7 +1675,7 @@ const tailAnimation = {
     uTailAmplitude: { value: 0.14 }, // 振幅（全身の揺れ幅）
     uTailFrequency: { value: 10.0 }, // 周波数（くねり速度）
     uTailPhaseStride: { value: 5.0 }, // 体の長さ方向の位相差（波長に相当）
-    uTailTurnStrength: { value: 0.1 }, // 旋回時の強度
+    uTailTurnStrength: { value: 0.04 }, // 旋回時の強度（上限の6rad/sでも体が折れない曲がりに留める）
     uTailSpeedScale: { value: 1 }, // 速度による影響度
     uTailRight: { value: new THREE.Vector3(1, 0, 0) }, // 尾アニメの右方向ベクトル
     uTailForward: { value: new THREE.Vector3(0, 0, 1) }, // 尾アニメの進行方向ベクトル
