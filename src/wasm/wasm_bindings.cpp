@@ -47,9 +47,6 @@ void setSimulationTuningParams(const SimulationTuningParams &params) {
     gSimulationTuning.alarmRelay = std::clamp(gSimulationTuning.alarmRelay, 0.0f, 0.95f);
     gSimulationTuning.startleInterval = std::max(gSimulationTuning.startleInterval, 0.0f);
     gSimulationTuning.escapeSpeedScale = std::max(gSimulationTuning.escapeSpeedScale, 1.0f);
-    gSimulationTuning.currentStrength = std::max(gSimulationTuning.currentStrength, 0.0f);
-    gSimulationTuning.millStrength = std::max(gSimulationTuning.millStrength, 0.0f);
-    gSimulationTuning.migrationStrength = std::max(gSimulationTuning.migrationStrength, 0.0f);
 
     // ソフト境界は「無効化しやすさ」と「破綻防止」を優先してクランプ。
     gSimulationTuning.softBoundaryRadius = std::max(gSimulationTuning.softBoundaryRadius, 0.0f);
@@ -136,9 +133,6 @@ value_object<SimulationTuningParams>("SimulationTuningParams")
     .field("alarmRelay", &SimulationTuningParams::alarmRelay)
     .field("startleInterval", &SimulationTuningParams::startleInterval)
     .field("escapeSpeedScale", &SimulationTuningParams::escapeSpeedScale)
-    .field("currentStrength", &SimulationTuningParams::currentStrength)
-    .field("millStrength", &SimulationTuningParams::millStrength)
-    .field("migrationStrength", &SimulationTuningParams::migrationStrength)
     .field("softBoundaryRadius", &SimulationTuningParams::softBoundaryRadius)
     .field("softBoundaryStart", &SimulationTuningParams::softBoundaryStart)
     .field("softBoundarySteer", &SimulationTuningParams::softBoundarySteer);

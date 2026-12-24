@@ -350,73 +350,35 @@ static inline glm::vec3 buildFallbackTurnAxis(const glm::vec3 &oldDir) {
 }
 
 // 魚から見える仲間の濃さ。同じ種を粗い格子にまとめ、個体数と重心だけを持つ。
-// 隣り合う格子でつながったまとまりを、1つの群れとして扱う。
 struct SchoolMassCell {
   int speciesId;
-  glm::ivec3 cell;
-  int school; // schoolCounts の番号
   float weight;
   glm::vec3 center;
 };
 static std::vector<SchoolMassCell> schoolMassCells;
-static std::vector<float> schoolCounts;
-static std::unordered_map<uint64_t, std::size_t> schoolCellIndices;
-
-static glm::ivec3 schoolCellOf(const glm::vec3 &position) {
-  constexpr float kCellSize = 1.0f;
-  return glm::ivec3(glm::floor(position / kCellSize));
-}
-
-static uint64_t schoolCellKey(int speciesId, const glm::ivec3 &cell) {
-  const auto pack = [](int value) {
-    return static_cast<uint64_t>(value) & 0xffffu;
-  };
-  return (static_cast<uint64_t>(speciesId) << 48) | (pack(cell.x) << 32) |
-         (pack(cell.y) << 16) | pack(cell.z);
-}
 
 static void collectSchoolMass(const std::vector<SpatialGroup> &groups) {
+  static std::unordered_map<uint64_t, std::size_t> cellIndices;
+  constexpr float kCellSize = 1.0f;
   schoolMassCells.clear();
-  schoolCounts.clear();
-  schoolCellIndices.clear();
+  cellIndices.clear();
   for (const SpatialGroup &group : groups) {
-    const glm::ivec3 cell = schoolCellOf(group.center);
-    const auto [it, inserted] = schoolCellIndices.try_emplace(
-        schoolCellKey(group.speciesId, cell), schoolMassCells.size());
+    const glm::ivec3 cell = glm::ivec3(glm::floor(group.center / kCellSize));
+    const auto pack = [](int value) {
+      return static_cast<uint64_t>(value) & 0xffffu;
+    };
+    const uint64_t key = (static_cast<uint64_t>(group.speciesId) << 48) |
+                         (pack(cell.x) << 32) | (pack(cell.y) << 16) |
+                         pack(cell.z);
+    const auto [it, inserted] =
+        cellIndices.try_emplace(key, schoolMassCells.size());
     if (inserted) {
-      schoolMassCells.push_back(
-          {group.speciesId, cell, -1, 0.0f, glm::vec3(0.0f)});
+      schoolMassCells.push_back({group.speciesId, 0.0f, glm::vec3(0.0f)});
     }
     SchoolMassCell &mass = schoolMassCells[it->second];
     const float count = static_cast<float>(group.count);
     mass.weight += count;
     mass.center += (group.center - mass.center) * (count / mass.weight);
-  }
-
-  static std::vector<std::size_t> open;
-  for (std::size_t first = 0; first < schoolMassCells.size(); ++first) {
-    if (schoolMassCells[first].school >= 0) continue;
-    const int school = static_cast<int>(schoolCounts.size());
-    schoolCounts.push_back(0.0f);
-    schoolMassCells[first].school = school;
-    open.assign(1, first);
-    while (!open.empty()) {
-      const SchoolMassCell mass = schoolMassCells[open.back()];
-      open.pop_back();
-      schoolCounts[school] += mass.weight;
-      for (int x = -1; x <= 1; ++x)
-        for (int y = -1; y <= 1; ++y)
-          for (int z = -1; z <= 1; ++z) {
-            const auto it = schoolCellIndices.find(schoolCellKey(
-                mass.speciesId, mass.cell + glm::ivec3(x, y, z)));
-            if (it == schoolCellIndices.end() ||
-                schoolMassCells[it->second].school >= 0) {
-              continue;
-            }
-            schoolMassCells[it->second].school = school;
-            open.push_back(it->second);
-          }
-    }
   }
 }
 
@@ -425,74 +387,62 @@ static bool isHuntable(const SpeciesParams &params) {
   return !params.isPredator && params.predatorAlertRadius > 0.0f;
 }
 
-// 匹数が無理なく収まる群れの半径。
-static float packedRadius(float count, float spacing) {
-  constexpr float kSpacingScale = 1.6f; // 分離を始める距離に対する、実際の間隔
-  return 0.62f * std::cbrt(glm::max(count, 1.0f)) *
-         glm::max(spacing, 0.1f) * kSpacingScale;
-}
-
-struct PerceivedSchool {
-  glm::vec3 center;
-  float radius; // 重心からの二乗平均距離
-  float count;  // 見えている匹数
+// ある場所の魚から見た周囲の仲間。
+struct Companions {
+  glm::vec3 homing;    // はぐれた魚が、遠くに見える仲間へ戻る向き (長さ 0〜1)
+  glm::vec3 center;    // 見えている仲間の重心
   glm::vec3 avoidance; // 別の種のまとまりから離れる向き (長さ 0〜1)
 };
 
-// 見える範囲の仲間のまとまり。近い仲間ほど重く見る。
-static PerceivedSchool
-perceiveSchool(const SpatialGroup &group, float sightRange, float spacing,
-               const std::vector<SpeciesParams> &speciesParams) {
+static Companions
+lookAround(const SpatialGroup &group, float nearRange, float sightRange,
+           const std::vector<SpeciesParams> &speciesParams) {
   constexpr float kOtherSpeciesRange = 2.5f;
-  // はぐれた程度の少数だけが、見えている大きな群れへ合流しようとする。
-  constexpr float kJoinRatio = 40.0f;
-  const auto own = schoolCellIndices.find(
-      schoolCellKey(group.speciesId, schoolCellOf(group.center)));
-  const int ownSchool =
-      own != schoolCellIndices.end() ? schoolMassCells[own->second].school : -1;
-  const float ownCount = ownSchool >= 0 ? schoolCounts[ownSchool] : 0.0f;
-  // 大きな群れほど遠くの仲間まで続いて見える。そこから外れた魚は別の群れになる。
-  const float range =
-      glm::min(sightRange, glm::max(4.0f, 4.0f * packedRadius(ownCount, spacing)));
+  constexpr float kFewCompanions = 30.0f;
   glm::vec3 avoidance(0.0f);
-  glm::vec3 sum(0.0f);
-  float squareSum = 0.0f;
-  float weightSum = 0.0f;
-  float count = 0.0f;
+  float ownWeight = 0.0f;
   for (const SchoolMassCell &mass : schoolMassCells) {
     const float distanceSq = glm::distance2(mass.center, group.center);
-    const bool joining = mass.speciesId == group.speciesId &&
-                         mass.school != ownSchool &&
-                         schoolCounts[mass.school] >= ownCount * kJoinRatio;
-    if (mass.school != ownSchool && !joining) {
-      // 別の種や別の群れとはすれ違う。捕食者との関係は脅威と追跡で扱う。
-      // 少ない側ほど大きく譲る。
-      if (distanceSq >= kOtherSpeciesRange * kOtherSpeciesRange ||
-          distanceSq < 1e-6f || speciesParams[mass.speciesId].isPredator ||
-          speciesParams[group.speciesId].isPredator) {
-        continue;
-      }
-      const float distance = glm::sqrt(distanceSq);
-      const float yielding =
-          mass.weight / (mass.weight + static_cast<float>(group.count));
-      avoidance += (group.center - mass.center) *
-                   (yielding * (1.0f - distance / kOtherSpeciesRange) / distance);
+    if (mass.speciesId == group.speciesId) {
+      if (distanceSq < nearRange * nearRange) ownWeight += mass.weight;
       continue;
     }
-    if (distanceSq >= range * range) continue;
-    const float weight = mass.weight * (1.0f - glm::sqrt(distanceSq) / range);
-    const glm::vec3 offset = mass.center - group.center;
-    sum += offset * weight;
-    squareSum += distanceSq * weight;
-    weightSum += weight;
-    count += mass.weight;
+    // 捕食者との関係は脅威と追跡で扱う。少ない側ほど大きく譲る。
+    if (distanceSq >= kOtherSpeciesRange * kOtherSpeciesRange ||
+        distanceSq < 1e-6f || speciesParams[mass.speciesId].isPredator ||
+        speciesParams[group.speciesId].isPredator) {
+      continue;
+    }
+    const float distance = glm::sqrt(distanceSq);
+    const float yielding =
+        mass.weight / (mass.weight + static_cast<float>(group.count));
+    avoidance += (group.center - mass.center) / distance *
+                 (yielding * (1.0f - distance / kOtherSpeciesRange));
   }
   const float avoidanceLength = glm::length(avoidance);
   if (avoidanceLength > 1.0f) avoidance /= avoidanceLength;
-  if (weightSum <= 1e-6f) return {group.center, group.radius, count, avoidance};
-  const glm::vec3 offset = sum / weightSum;
-  const float variance = squareSum / weightSum - glm::length2(offset);
-  return {group.center + offset, glm::sqrt(glm::max(variance, 0.0f)), count, avoidance};
+
+  // はぐれて仲間がほとんど見えない魚だけ、遠くまで探す。
+  const bool lost = ownWeight < kFewCompanions;
+  const float range = lost ? glm::max(sightRange, nearRange) : nearRange;
+  glm::vec3 direction(0.0f);
+  glm::vec3 offsets(0.0f);
+  float weightSum = 0.0f;
+  for (const SchoolMassCell &mass : schoolMassCells) {
+    if (mass.speciesId != group.speciesId) continue;
+    const glm::vec3 offset = mass.center - group.center;
+    const float distance = glm::length(offset);
+    if (distance >= range) continue;
+    // 範囲の端で急に見え隠れしないようにする。
+    const float weight =
+        mass.weight * (1.0f - glm::smoothstep(0.8f * range, range, distance));
+    weightSum += weight;
+    offsets += offset * weight;
+    // 自分のいる格子は向きを持たない。
+    direction += offset * (weight / glm::max(distance, 0.5f));
+  }
+  if (weightSum <= 1e-6f) return {glm::vec3(0.0f), group.center, avoidance};
+  return {lost ? direction / weightSum : glm::vec3(0.0f), group.center + offsets / weightSum, avoidance};
 }
 
 static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
@@ -633,16 +583,6 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
     unit->buf->predatorThreats[gIdx] =
         glm::max(threat - tuning.threatDecay * dt, 0.0f);
     unit->buf->relayedThreats[gIdx] = 0.0f;
-
-    if (!isPredator && tuning.currentStrength > 0.0f) {
-      // 場所と時間でゆっくり変わる潮。群れの形を一定にさせない。
-      const float t = simulation.getSimulationTimeSeconds();
-      acceleration +=
-          tuning.currentStrength *
-          glm::vec3(std::sin(position.z * 0.35f + t * 0.23f),
-                    0.4f * std::sin(position.x * 0.30f - t * 0.31f),
-                    std::cos(position.x * 0.33f - t * 0.19f));
-    }
 
     // -----------------------------------------------
     // 共通処理: steering は向きだけを決め、速さとは独立に旋回する
@@ -1513,10 +1453,10 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
       glm::max(leafParams.cohesion, 0.0f);
   const float leafTau = leafParams.tau;
   const SimulationTuningParams &tuning = gSimulationTuning;
-  const PerceivedSchool seenSchool =
-      perceiveSchool(group, glm::max(tuning.schoolSightRange, 1e-3f), leafSeparationRange,
-                     globalSpeciesParams);
-  const glm::vec3 seenSchoolCenter = seenSchool.center;
+  const Companions companions =
+      lookAround(group, leafCohesionRange, tuning.schoolSightRange,
+                 globalSpeciesParams);
+  const glm::vec3 seenSchoolCenter = companions.center;
   // 遊泳域の端では、個体ごとではなく見えている仲間のまとまりごとに向きを変える。
   glm::vec3 boundarySteer(0.0f);
   const float boundaryDistance = glm::length(seenSchoolCenter);
@@ -1530,46 +1470,10 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
                                   tuning.softBoundaryStart + 1e-3f),
                          boundaryDistance));
   }
-  // 見えている匹数が無理なく収まる大きさ。広がりすぎた群れはここまで縮む。
-  const float schoolRadius = glm::max(
-      glm::min(seenSchool.radius,
-               packedRadius(seenSchool.count, leafSeparationRange)),
-      0.5f);
-  // 時々どこかへ移動したくなる。場所で時期と行き先がずれるので、離れた群れは別々に動く。
-  // 移動中は回り込みをやめて進み、衝動が収まるとまた回り始める。
-  float migrationUrge = 0.0f;
-  glm::vec3 migrationSteer(0.0f);
-  if (tuning.migrationStrength > 0.0f && !leafParams.isPredator) {
-    constexpr float kMigrationPeriod = 50.0f; // 秒
-    const float t = simulation.getSimulationTimeSeconds();
-    const auto placePhase = [&](const glm::vec3 &place) {
-      return 1.5f * std::sin(place.x * 0.25f) +
-             1.5f * std::cos(place.z * 0.25f) +
-             2.1f * static_cast<float>(leafSpeciesId);
-    };
-    // 時期は魚のいる場所、行き先は群れで決まる。大きな群れは一部だけが抜けていく。
-    migrationUrge = glm::smoothstep(
-        0.4f, 0.8f,
-        std::sin(t * (kTwoPi / kMigrationPeriod) + placePhase(group.center) -
-                 1.5f));
-    const float direction = t * 0.09f + placePhase(seenSchoolCenter);
-    const glm::vec3 destination(std::cos(direction), 0.0f, std::sin(direction));
-    // 遊泳域の端へ近づくほど、外へ向かう衝動は弱まる。
-    if (tuning.softBoundaryRadius > 0.0f &&
-        glm::dot(destination, group.center) > 0.0f) {
-      migrationUrge *= 1.0f - glm::smoothstep(0.0f, tuning.softBoundaryStart,
-                                              glm::length(group.center));
-    }
-    migrationSteer = destination * (tuning.migrationStrength * migrationUrge);
-  }
-  const float millStrength =
-      leafParams.isPredator ? 0.0f
-                            : tuning.millStrength * (1.0f - migrationUrge);
   // 別の種とは混ざらず、すれ違うように避ける。
   constexpr float kOtherSpeciesSteer = 8.0f;
   const glm::vec3 schoolSteer =
-      boundarySteer + migrationSteer +
-      seenSchool.avoidance * kOtherSpeciesSteer;
+      boundarySteer + companions.avoidance * kOtherSpeciesSteer;
 
   for (std::size_t index = 0; index < localCount; ++index) {
     // -------------------------------------------------------
@@ -1587,32 +1491,51 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
       buf->predatorChaseTimers[gIdx] = 0.0f;
     }
     const float baseCohesionStrength = leafBaseCohesionStrength;
-    // 群れの端にいる魚だけが内側へ向く。中の魚は押し込まれない。
-    const glm::vec3 inward = seenSchoolCenter - pos;
-    const float inwardDistance = glm::length(inward);
-    const float edgeness = glm::smoothstep(
-        0.5f, 1.8f, inwardDistance / schoolRadius);
-    const glm::vec3 schoolCohesion =
-        inward * (selfParams.schoolCohesion * edgeness *
-                  (1.0f - migrationUrge) /
-                  glm::max(inwardDistance, 1e-4f));
-    buf->accelerations[gIdx] += schoolSteer;
-    // 仲間の中心へ近づきも離れもしない向きへ直し、今の進行方向のまま周りを回る。
-    // 回る向きは決めず、近くの仲間と揃うことで群れごとに決まる。中心付近は空ける。
-    if (millStrength > 0.0f) {
-      const glm::vec3 across(inward.x, 0.0f, inward.z);
-      const float distance = glm::length(across);
-      const float speed = glm::length(vel);
-      if (distance > 1e-3f && speed > 1e-6f) {
-        const glm::vec3 toCenter = across / distance;
-        const float approach = glm::dot(vel, toCenter) / speed;
-        const float hollow =
-            1.0f - glm::smoothstep(0.2f, 0.7f, distance / schoolRadius);
-        const float outside = glm::smoothstep(0.9f, 1.8f, distance / schoolRadius);
-        buf->accelerations[gIdx] +=
-            toCenter * (millStrength * (outside - approach - 0.5f * hollow));
+    // 追跡している群れのうち最も近いものへ、近傍が薄い魚ほど強く引かれる。
+    // 群れの外縁から離れた魚は関連付けず、遠くの別の群れへは引かない。
+    glm::vec3 schoolPull(0.0f);
+    float schoolDistance = 0.0f;
+    if (!selfParams.isPredator) {
+      const auto *schools = simulation.getSpeciesSchoolClusters(sid);
+      const BoidSimulation::SpeciesSchoolCluster *nearest = nullptr;
+      float nearestDistanceSq = std::numeric_limits<float>::max();
+      if (schools) {
+        for (const auto &school : *schools) {
+          if (!school.active || school.weight < 0.25f ||
+              simulation.getSimulationTimeSeconds() -
+                      school.lastUpdateTimeSeconds > 0.75f) {
+            continue;
+          }
+          const float distanceSq = glm::distance2(school.center, pos);
+          if (distanceSq < nearestDistanceSq) {
+            nearestDistanceSq = distanceSq;
+            nearest = &school;
+          }
+        }
+      }
+      if (nearest) {
+        schoolDistance = glm::sqrt(nearestDistanceSq);
+        const float radius = glm::max(nearest->radius, 1.0f);
+        const float reach =
+            1.0f - glm::smoothstep(radius, radius + leafCohesionRange + 1e-3f,
+                                   schoolDistance);
+        const float confidence =
+            glm::smoothstep(0.1f, 0.5f, nearest->trackingConfidence);
+        // 水平に戻ろうとする種ほど、上下より水平に引かれる。
+        glm::vec3 inward = nearest->center - pos;
+        inward.y *= 1.0f - glm::clamp(selfParams.horizontalTorque * 30.0f, 0.0f, 1.0f);
+        schoolPull = safeNormalizeOr(inward, glm::vec3(0.0f)) *
+                     (selfParams.schoolCohesion * reach * confidence *
+                      glm::smoothstep(0.15f, 2.0f, schoolDistance));
       }
     }
+    const glm::vec3 homing = companions.homing * selfParams.schoolCohesion;
+    const auto schoolCohesionAt = [&](float fullness) {
+      constexpr float kDensePull = 0.1f; // 仲間に囲まれた魚に残る引力
+      const float sparse = 1.0f - glm::smoothstep(0.25f, 0.75f, fullness);
+      return homing + schoolPull * glm::mix(kDensePull, 1.0f, sparse);
+    };
+    buf->accelerations[gIdx] += schoolSteer;
     // 近接回避は距離ベースの軽量反発で扱う。
     // - 近傍ごとの高コスト計算や、相手状態の更新は避けて並列性を保つ。
     float threatLevel = glm::clamp(buf->predatorThreats[gIdx], 0.0f, 1.0f);
@@ -2120,11 +2043,13 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
 #endif
 
     if (totalNeighborCount == 0) {
+      const glm::vec3 schoolCohesion = schoolCohesionAt(0.0f);
       buf->accelerations[gIdx] += schoolCohesion;
       if (simulation.isBehaviorInspectorTarget(gIdx)) {
         simulation.recordBehaviorInteraction(
             gIdx, glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f),
-            schoolCohesion, 0, inwardDistance, edgeness);
+            schoolCohesion, 0, schoolDistance,
+            glm::length(schoolCohesion) / glm::max(selfParams.schoolCohesion, 1e-4f));
       }
 
       continue;
@@ -2332,6 +2257,8 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
         phi = 1.0f;
       }
 
+      const glm::vec3 schoolCohesion = schoolCohesionAt(phi);
+
       buf->relayedThreats[gIdx] = relayedThreat;
       // 以降の合成（凝集抑制など）には、直接検知した threat を反映する。
       threatLevel = glm::max(threatLevel, selfThreat);
@@ -2408,7 +2335,8 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
             gIdx, totalSeparation, combinedAlignment,
             totalCohesion * fleeCohesionScale,
             schoolCohesion * fleeCohesionScale, totalNeighborCount,
-            inwardDistance, edgeness);
+            schoolDistance,
+            glm::length(schoolCohesion) / glm::max(selfParams.schoolCohesion, 1e-4f));
       }
 
       // --- 最終的な加速度をバッファに書き込み ---

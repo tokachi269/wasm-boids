@@ -445,9 +445,6 @@ export class WasmtimeBridge {
       alarmRelay: toNumber(params.alarmRelay, 0.7),
       startleInterval: toNumber(params.startleInterval, 5),
       escapeSpeedScale: toNumber(params.escapeSpeedScale, 2.3),
-      currentStrength: toNumber(params.currentStrength, 0.6),
-      millStrength: toNumber(params.millStrength, 0),
-      migrationStrength: toNumber(params.migrationStrength, 0),
     });
   }
 

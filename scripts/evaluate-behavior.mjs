@@ -1,7 +1,7 @@
 // 群れの挙動を数値で採点し、必要なら自動で調整値を探索する。
 //   node scripts/evaluate-behavior.mjs                      既定値を採点
 //   node scripts/evaluate-behavior.mjs species0.alignment=4 一部だけ変えて採点
-//   node scripts/evaluate-behavior.mjs --shape=mill          群れの形を選んで採点
+//   node scripts/evaluate-behavior.mjs --shape=flow          群れの形を選んで採点
 //   node scripts/evaluate-behavior.mjs --tune=5 species0.alignment species0.cohesion
 //                                                           指定項目を5世代探索
 import { execFile } from 'node:child_process';
@@ -28,7 +28,6 @@ for (const argument of process.argv.slice(2)) {
       const shape = SCHOOL_SHAPES[value];
       if (!shape) throw new Error(`不明な形: ${value}`);
       for (const [field, v] of Object.entries(shape.species)) overrides[`species0.${field}`] = v;
-      for (const [field, v] of Object.entries(shape.tuning)) overrides[`tuning.${field}`] = v;
       continue;
     }
     if (!(name in options) || !Number.isFinite(Number(value))) {
@@ -49,7 +48,6 @@ const TARGETS = {
   straggler_ratio: [0, 0.02, 0.1, 2], // はぐれない
   farthest_max: [0, 34, 20, 2], // 延々と遠くへ行かない
   groups: [1, 6, 4, 1], // 分かれてもよいが、ばらばらにはならない
-  group_milling: [0.5, 1, 0.5, 3], // それぞれの群れが自分の中心を回る
   spread_variation: [0.06, 0.4, 0.06, 1], // 群れの形が変わり続ける
   nearest_spacing: [0.2, 0.6, 0.2, 1], // 重ならず、離れすぎない
   speed_variation: [0.15, 0.7, 0.15, 1], // 全員が同じ速さにならない
@@ -137,7 +135,7 @@ function report(result) {
 }
 
 // 形の違いを示すだけで、良し悪しは採点しない。
-const DESCRIPTIONS = ['milling', 'polarization', 'largest_share', 'spread_mean', 'centroid_distance_max', 'mill_time', 'travel_time', 'travel_distance', 'mixed_ratio'];
+const DESCRIPTIONS = ['milling', 'group_milling', 'polarization', 'largest_share', 'spread_mean', 'centroid_distance_max', 'mill_time', 'travel_time', 'travel_distance', 'mixed_ratio'];
 
 function currentValue(key) {
   if (key in overrides) return overrides[key];

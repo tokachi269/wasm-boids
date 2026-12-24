@@ -50,14 +50,14 @@ export const DEFAULT_SPECIES = [
     separationRange: 0.25, // 分離範囲
     alignment: 12, // 整列
     alignmentRange: 1, // 整列範囲
-    maxSpeed: 0.6, // 最大速度
+    maxSpeed: 0.35, // 最大速度
     maxTurnAngle: 0.35, // 旋回角速度の上限（速さに依存しない）
     maxNeighbors: 4, // 最大近傍数
     horizontalTorque: 0.026, // 水平化トルク
     lambda: 0.4, // 巡航速度へ戻る速さ
     tau: 0.4, // 記憶時間
     predatorAlertRadius: 2.0, // 捕食者を察知して逃避を始める距離
-    schoolCohesion: 5, // 群れの端にいる魚が内側へ向く強さ
+    schoolCohesion: 2, // 群れの端にいる魚が内側へ向く強さ
     isPredator: false,
     speciesId: 0,
     model: "sardine",
@@ -130,53 +130,37 @@ export const DEFAULT_TUNING = {
   threatDecay: 0.25, // 脅威減衰速度（内部時計は実時間の5倍）
   maxEscapeWeight: 0.7, // 逃避方向の最大割合（0〜1）
   baseEscapeStrength: 4.0, // 逃避舵取り強度（目標速度へ寄せる強さ）
-  schoolSightRange: 23, // 仲間のまとまりが見える距離
+  schoolSightRange: 23, // はぐれた魚が仲間を見つけられる距離
   interactionStepFrames: 2,
   alarmRelay: 0.7, // 近傍へ伝わる警戒の割合
   startleInterval: 5, // 自発的な驚きの平均間隔（秒）
   escapeSpeedScale: 2.3, // 逃避時の速度倍率
-  currentStrength: 0.6, // 群れの形を変える潮の強さ
-  millStrength: 8, // 仲間の周りを回り込む強さ
-  migrationStrength: 4, // 時々起こる、移動したい衝動の強さ
   softBoundaryRadius: 32, // 遊泳域の外縁
   softBoundaryStart: 20, // ここから中心へ向きを変え始める
   softBoundarySteer: 8,
 };
 
 // 群れの形。動きのルールは共通で、係数だけを変える。
-// species は主役（最初の種）へ、tuning は全体へ上書きする。
-const MILL_SPECIES = {
+// species を主役（最初の種）へ上書きする。
+const BASE_SCHOOL = {
   cohesion: 0.5,
   separation: 2,
   separationRange: 0.25,
   alignment: 12,
-  maxSpeed: 0.6,
-  schoolCohesion: 5,
-};
-const MILL_TUNING = {
-  currentStrength: 0.6,
-  schoolSightRange: 23,
-  millStrength: 8,
-  migrationStrength: 4,
-  softBoundaryStart: 20,
-  softBoundaryRadius: 32,
+  maxSpeed: 0.35,
+  schoolCohesion: 2,
 };
 export const SCHOOL_SHAPES = {
-  mill: { label: "回転魚群", species: MILL_SPECIES, tuning: MILL_TUNING },
-  flow: {
-    label: "流れる群れ",
-    species: { ...MILL_SPECIES, maxSpeed: 0.35, schoolCohesion: 6 },
-    tuning: { ...MILL_TUNING, millStrength: 1, migrationStrength: 12 },
-  },
+  school: { label: "標準", species: BASE_SCHOOL },
+  flow: { label: "流れる群れ", species: { ...BASE_SCHOOL, schoolCohesion: 1 } },
   ball: {
     label: "密な玉",
-    species: { ...MILL_SPECIES, separation: 3, alignment: 6, maxSpeed: 0.35, schoolCohesion: 12 },
-    tuning: { ...MILL_TUNING, currentStrength: 0.2, millStrength: 0, migrationStrength: 2 },
+    species: { ...BASE_SCHOOL, separation: 3, alignment: 6, schoolCohesion: 12 },
   },
   shoal: {
     label: "ゆるい群れ",
     species: {
-      ...MILL_SPECIES,
+      ...BASE_SCHOOL,
       cohesion: 0.1,
       separation: 3,
       separationRange: 0.8,
@@ -184,6 +168,5 @@ export const SCHOOL_SHAPES = {
       maxSpeed: 0.2,
       schoolCohesion: 2.5,
     },
-    tuning: { ...MILL_TUNING, currentStrength: 0.3, millStrength: 0, migrationStrength: 2 },
   },
 };
