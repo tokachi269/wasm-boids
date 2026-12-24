@@ -1,4 +1,44 @@
 // App.vue と scripts/evaluate-behavior.mjs が共有する群れの既定値。
+
+// 捕食者は常に大型魚のモデルで描く。
+export function isLargeModel(species) {
+  return Boolean(species.isPredator) || species.model === "large";
+}
+
+// 体長がイワシの何倍か。bodyScale はモデルへの倍率で、大型魚のモデルは元から2.5倍ある。
+export function relativeBodyLength(species) {
+  return (species.bodyScale ?? 1) * (isLargeModel(species) ? 2.5 : 1);
+}
+
+// 重なりを避けるための体の寸法。
+export function bodyLengths(species) {
+  const length = relativeBodyLength(species);
+  return {
+    bodyHeadLength: -0.15 * length,
+    bodyTailLength: 0.33 * length,
+    bodyRadius: 0.035 * length,
+  };
+}
+
+// 最初の種が主役。model は "sardine" か "large"、bodyTint は模様へ掛ける色。
+const SIDE_SCHOOL = {
+  cohesion: 0.5,
+  cohesionRange: 4,
+  separation: 2,
+  alignment: 12,
+  alignmentRange: 1,
+  maxTurnAngle: 0.35,
+  maxNeighbors: 4,
+  horizontalTorque: 0.026,
+  lambda: 0.4,
+  tau: 0.4,
+  predatorAlertRadius: 2,
+  schoolCohesion: 6,
+  isPredator: false,
+  model: "sardine",
+  bodyTint: "#ffffff",
+};
+
 export const DEFAULT_SPECIES = [
   {
     species: "Boids", // 種族名
@@ -19,6 +59,46 @@ export const DEFAULT_SPECIES = [
     predatorAlertRadius: 2.0, // 捕食者を察知して逃避を始める距離
     schoolCohesion: 6, // 群れの端にいる魚が内側へ向く強さ
     isPredator: false,
+    speciesId: 0,
+    model: "sardine",
+    bodyScale: 1,
+    bodyTint: "#ffffff",
+  },
+  {
+    ...SIDE_SCHOOL,
+    species: "アジ",
+    count: 400,
+    separationRange: 0.4,
+    maxSpeed: 0.45,
+    speciesId: 1,
+    bodyScale: 1.5,
+    bodyTint: "#ffe9b0",
+  },
+  {
+    ...SIDE_SCHOOL,
+    species: "キビナゴ",
+    count: 1500,
+    separationRange: 0.16,
+    maxSpeed: 0.3,
+    speciesId: 2,
+    bodyScale: 0.55,
+    bodyTint: "#b8d4ff",
+  },
+  {
+    ...SIDE_SCHOOL,
+    species: "カンパチ",
+    count: 18,
+    cohesionRange: 5,
+    separationRange: 1,
+    alignment: 6,
+    alignmentRange: 3,
+    maxSpeed: 0.55,
+    maxTurnAngle: 0.2,
+    predatorAlertRadius: 0, // 捕食者を恐れない大きさ
+    schoolCohesion: 3,
+    speciesId: 3,
+    model: "large",
+    bodyScale: 0.9,
   },
   {
     species: "Predator",
@@ -39,6 +119,10 @@ export const DEFAULT_SPECIES = [
     horizontalTorque: 0.01,
     schoolCohesion: 0,
     isPredator: true, // 捕食者フラグ
+    speciesId: 4,
+    model: "large",
+    bodyScale: 1,
+    bodyTint: "#ffffff",
   },
 ];
 
@@ -52,13 +136,13 @@ export const DEFAULT_TUNING = {
   startleInterval: 5, // 自発的な驚きの平均間隔（秒）
   escapeSpeedScale: 2.3, // 逃避時の速度倍率
   currentStrength: 0.6, // 群れの形を変える潮の強さ
-  softBoundaryRadius: 20, // 遊泳域の外縁
-  softBoundaryStart: 10, // ここから中心へ向きを変え始める
+  softBoundaryRadius: 16, // 遊泳域の外縁
+  softBoundaryStart: 7, // ここから中心へ向きを変え始める
   softBoundarySteer: 8,
 };
 
 // 群れの形。動きのルールは共通で、係数だけを変える。
-// species は通常魚へ、tuning は全体へ上書きする。
+// species は主役（最初の種）へ、tuning は全体へ上書きする。
 const FLOW_SPECIES = {
   cohesion: 0.5,
   separation: 2,
@@ -70,7 +154,7 @@ const FLOW_SPECIES = {
 const NEAR_CENTER = { schoolSightRange: 14, softBoundaryStart: 6, softBoundaryRadius: 14 };
 export const SCHOOL_SHAPES = {
   flow: { label: "流れる群れ", species: FLOW_SPECIES, tuning: {
-    currentStrength: 0.6, schoolSightRange: 22, softBoundaryStart: 10, softBoundaryRadius: 20,
+    currentStrength: 0.6, schoolSightRange: 22, softBoundaryStart: 7, softBoundaryRadius: 16,
   } },
   mill: {
     label: "渦",

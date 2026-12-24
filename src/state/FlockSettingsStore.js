@@ -5,7 +5,7 @@ const STORAGE_KEY = 'boids_settings';
 // - 重大な挙動変更（パラメータの意味変更/追加/削除）が入った場合に +1 する。
 // - メジャーが一致しない（または未保存=旧ユーザ）場合は、localStorage の設定を使わず
 //   デフォルト設定で上書きし、再アクセス時の「変な動き」を防ぐ。
-const SETTINGS_SCHEMA_MAJOR_VERSION = 4;
+const SETTINGS_SCHEMA_MAJOR_VERSION = 5;
 const STORAGE_VERSION_KEY = 'boids_settings_schema_major';
 const DEFAULT_SPECIES_FALLBACK = {
   species: 'Species',
@@ -29,6 +29,9 @@ const DEFAULT_SPECIES_FALLBACK = {
   isPredator: false,
   speciesId: 0,
   schoolCohesion: 6,
+  model: 'sardine',
+  bodyScale: 1,
+  bodyTint: '#ffffff',
 };
 
 /**
@@ -297,6 +300,7 @@ export function createFlockSettingsStore(defaultSettings = [], defaultSystem = {
 
     candidate.isPredator = false;
     candidate.count = 0;
+    candidate.speciesId = Math.max(-1, ...settings.map((s) => s.speciesId ?? 0)) + 1;
     candidate.species = ensureUniqueName(candidate.species, new Set(settings.map((s) => s.species)));
     settings.push(candidate);
     return candidate;
@@ -379,6 +383,7 @@ function sanitizeSpeciesEntry(entry = {}, fallback = DEFAULT_SPECIES_FALLBACK) {
   result.species = speciesName || base.species || DEFAULT_SPECIES_FALLBACK.species;
   result.isPredator = Boolean(merged.isPredator);
   result.schoolCohesion = Math.max(0, toFinite(merged.schoolCohesion, base.schoolCohesion ?? 0));
+  result.bodyScale = Math.max(0.1, toFinite(merged.bodyScale, base.bodyScale ?? 1));
 
   return result;
 }

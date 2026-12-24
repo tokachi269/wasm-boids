@@ -1,3 +1,5 @@
+import { bodyLengths } from '../state/flockDefaults.mjs';
+
 /**
  * WASM モジュールとのやり取りをまとめるラッパークラス。
  * Vue レイヤーでの wasm 呼び出しを一元化し、ポインタのキャッシュと
@@ -922,10 +924,7 @@ function buildSpeciesParams(wasm, settings) {
       tau: toNumber(raw.tau, 0),
       horizontalTorque: toNumber(raw.horizontalTorque, 0),
       velocityEpsilon: toNumber(raw.velocityEpsilon, 0.0001),
-      // 形状パラメータは省略された場合もデフォルト値で補完しておく。
-      bodyHeadLength: toNumber(raw.bodyHeadLength, -0.15),
-      bodyTailLength: toNumber(raw.bodyTailLength, 0.33),
-      bodyRadius: toNumber(raw.bodyRadius, 0.035),
+      ...bodyLengths(raw),
       predatorAlertRadius: toNumber(raw.predatorAlertRadius, 1.0),
       isPredator: Boolean(raw.isPredator),
       schoolCohesion: Math.max(0, toNumber(raw.schoolCohesion, 0)),

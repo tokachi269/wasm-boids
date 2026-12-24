@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_SPECIES, DEFAULT_TUNING, SCHOOL_SHAPES } from '../src/state/flockDefaults.mjs';
+import { bodyLengths, DEFAULT_SPECIES, DEFAULT_TUNING, SCHOOL_SHAPES } from '../src/state/flockDefaults.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const executable = path.join(root, 'build-native', 'behavior_evaluation.exe');
@@ -80,8 +80,8 @@ function scoreOf(metrics) {
 function argumentsFor(values, seed) {
   const list = [`seed=${seed}`, `seconds=${options.seconds}`];
   DEFAULT_SPECIES.forEach((species, index) => {
-    for (const [key, value] of Object.entries(species)) {
-      if (key === 'species') continue;
+    const { species: name, model, bodyTint, bodyScale, speciesId, ...params } = species;
+    for (const [key, value] of Object.entries({ ...params, ...bodyLengths(species) })) {
       const count = index === 0 && key === 'count' ? options.count : value;
       list.push(`species${index}.${key}=${Number(count)}`);
     }
@@ -138,7 +138,7 @@ function report(result) {
 }
 
 // 形の違いを示すだけで、良し悪しは採点しない。
-const DESCRIPTIONS = ['milling', 'polarization', 'largest_share'];
+const DESCRIPTIONS = ['milling', 'polarization', 'largest_share', 'mixed_ratio'];
 
 function currentValue(key) {
   if (key in overrides) return overrides[key];
