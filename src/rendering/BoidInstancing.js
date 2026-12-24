@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { applyUnderwaterSunVariationToShader } from './UnderwaterSunVariation.js';
 import { isLargeModel, relativeBodyLength } from '../state/flockDefaults.mjs';
 
+const FULL_TURN = Math.PI * 2;
 const MAX_SPECIES = 16; // シェーダーへ渡す種ごとの見た目の上限
 
 /**
@@ -349,7 +350,7 @@ update({
     let tailTurnValue = 0;
 
     if (animateTail) {
-      const speed = Math.hypot(vx, vy, vz);
+      const speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
       if (speed > 1e-5) {
       // 前フレームからの向きの差異を Y 軸回転量として近似
         tailSpeedValue = speed;
@@ -368,7 +369,8 @@ update({
         }
         tailTurnValue = tailTurns[stableId];
         // 速いほど速く尾を振る。位相を積算し、速度が変わっても尾の位置を飛ばさない。
-        tailSeeds[stableId] = (tailSeeds[stableId] + tailDt * tailBaseFrequency * this.speciesTailRate[speciesId] * (0.4 + 2 * speed)) % (Math.PI * 2);
+        const phase = tailSeeds[stableId] + tailDt * tailBaseFrequency * this.speciesTailRate[speciesId] * (0.4 + 2 * speed);
+        tailSeeds[stableId] = phase - Math.floor(phase / FULL_TURN) * FULL_TURN;
       }
     }
     const driveValue = animateTail ? 1 : 0;
@@ -378,11 +380,17 @@ update({
     const w = target.count;
     target.count += 1;
     // origin/extent で正規化する。quantizePositions は16bit丸めの影響を調べる診断用。
-    for (let axis = 0; axis < 3; axis += 1) {
-      const local = positions[basePos + axis] - (axis === 0 ? originX : axis === 1 ? originY : originZ);
-      const packed = Math.max(0, Math.min(1, local * 0.5 * invExtent + 0.5));
-      target.pos[w * 3 + axis] = quantizePositions ? Math.round(packed * 65535) / 65535 : packed;
+    let packedX = Math.max(0, Math.min(1, (px - originX) * 0.5 * invExtent + 0.5));
+    let packedY = Math.max(0, Math.min(1, (py - originY) * 0.5 * invExtent + 0.5));
+    let packedZ = Math.max(0, Math.min(1, (pz - originZ) * 0.5 * invExtent + 0.5));
+    if (quantizePositions) {
+      packedX = Math.round(packedX * 65535) / 65535;
+      packedY = Math.round(packedY * 65535) / 65535;
+      packedZ = Math.round(packedZ * 65535) / 65535;
     }
+    target.pos[w * 3] = packedX;
+    target.pos[w * 3 + 1] = packedY;
+    target.pos[w * 3 + 2] = packedZ;
     target.quat[w * 4] = qx;
     target.quat[w * 4 + 1] = qy;
     target.quat[w * 4 + 2] = qz;
