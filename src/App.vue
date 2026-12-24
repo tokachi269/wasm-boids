@@ -1837,10 +1837,11 @@ function createUnderWaterEnvMap(rendererRef) {
   const height = 32;
   const data = new Uint8Array(width * height * 4);
 
-  // 上: 明るいシアン寄りの水面反射  →  中: 海中の青  →  下: 深海寄りの青黒
-  const topR = 0x72, topG = 0xd8, topB = 0xff;
-  const midR = 0x1e, midG = 0x56, midB = 0x78;
-  const botR = 0x06, botG = 0x16, botB = 0x2c;
+  // 上: 水面の明るさ  →  中: 海中  →  下: 深海
+  // 水の青は媒質が掛けるので、ここで濃くすると銀色の魚体が二重に青くなる。
+  const topR = 0xb4, topG = 0xd2, topB = 0xe0;
+  const midR = 0x3c, midG = 0x56, midB = 0x6c;
+  const botR = 0x10, botG = 0x1a, botB = 0x24;
 
   for (let y = 0; y < height; y++) {
     // equirectangular では y=0 が上方向（天頂/水面）
@@ -2345,8 +2346,8 @@ function loadBoidModel(callback) {
   predatorTexture.colorSpace = THREE.SRGBColorSpace;
 
   let boidMaterial = new THREE.MeshStandardMaterial({
-    color: 0xa8c4d8, // 海中の青銀色（イワシ・アジ系小型魚の色）
-    roughness: 0.25,      // 適度な光沢（ぎらつかない範囲）
+    color: 0xffffff, // 銀色は実写テクスチャが持つ
+    roughness: 0.45,      // これより滑らかだと太陽の反射が白飛びする
     metalness: 0.35,      // 魚体の濡れた質感
     envMapIntensity: 1.0, // 環境マップ反射（控えめ）
     transparent: false,
@@ -2357,8 +2358,8 @@ function loadBoidModel(callback) {
   });
 
   let boidLodMaterial = new THREE.MeshStandardMaterial({
-    color: 0xa8c4d8, // 海中の青銀色
-    roughness: 0.40,      // LOD は少し落ち着いた質感
+    color: 0xffffff, // 銀色は実写テクスチャが持つ
+    roughness: 0.45,      // 近距離用と揃え、切り替わりを目立たせない
     metalness: 0.25,      // 遠方は控えめな光沢
     envMapIntensity: 0.7, // 環境マップ反射（LOD は控えめ）
     transparent: false,

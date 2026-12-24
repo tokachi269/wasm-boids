@@ -591,6 +591,23 @@ update({
           '#include <beginnormal_vertex>\nobjectNormal = quatTransform(objectNormal, instanceQuat);'
         );
 
+      if (material.isMeshStandardMaterial) {
+        // 模様は真横から貼った写真なので、真下を向く腹では縞に伸びる。そこだけ銀一色にする。
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying float vBellyFacing;')
+          .replace(
+            '#include <beginnormal_vertex>',
+            '#include <beginnormal_vertex>\nvBellyFacing = -normal.y;'
+          );
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying float vBellyFacing;')
+          .replace(
+            '#include <map_fragment>',
+            `#include <map_fragment>
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.52, 0.55, 0.58), smoothstep(0.4, 0.8, vBellyFacing));`
+          );
+      }
+
       if (material.isMeshStandardMaterial && this.sunVariation) {
         applyUnderwaterSunVariationToShader(shader, this.sunVariation);
       }

@@ -121,7 +121,7 @@ export class FogPipeline {
       // Bloom は水中媒質を通過した後の高輝度成分へ掛ける。
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(scaledWidth, scaledHeight),
-        0.5,
+        0.15,
         0.2,
         0.85
       );
