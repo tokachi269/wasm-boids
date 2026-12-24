@@ -114,6 +114,41 @@
                   <input class="value-input" type="number" min="0" max="1" step="0.01" v-model.number="systemSettings.schoolPullDenseScale" :title="tuningHelp.schoolPullDenseScale" />
                 </div>
                 <div class="setting-row">
+                  <label :title="tuningHelp.escapeSpeedScale">逃避速度倍率<br />(Escape Speed):</label>
+                  <input type="range" min="1" max="6" step="0.1" v-model.number="systemSettings.escapeSpeedScale" :title="tuningHelp.escapeSpeedScale" />
+                  <input class="value-input" type="number" min="1" step="0.1" v-model.number="systemSettings.escapeSpeedScale" :title="tuningHelp.escapeSpeedScale" />
+                </div>
+                <div class="setting-row">
+                  <label :title="tuningHelp.alarmRelay">警戒の伝わりやすさ<br />(Alarm Relay):</label>
+                  <input type="range" min="0" max="0.95" step="0.01" v-model.number="systemSettings.alarmRelay" :title="tuningHelp.alarmRelay" />
+                  <input class="value-input" type="number" min="0" step="0.01" v-model.number="systemSettings.alarmRelay" :title="tuningHelp.alarmRelay" />
+                </div>
+                <div class="setting-row">
+                  <label :title="tuningHelp.startleInterval">自発的な驚きの間隔（秒）<br />(Startle Interval):</label>
+                  <input type="range" min="0" max="30" step="0.5" v-model.number="systemSettings.startleInterval" :title="tuningHelp.startleInterval" />
+                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.startleInterval" :title="tuningHelp.startleInterval" />
+                </div>
+                <div class="setting-row">
+                  <label :title="tuningHelp.currentStrength">潮の強さ<br />(Current):</label>
+                  <input type="range" min="0" max="4" step="0.05" v-model.number="systemSettings.currentStrength" :title="tuningHelp.currentStrength" />
+                  <input class="value-input" type="number" min="0" step="0.05" v-model.number="systemSettings.currentStrength" :title="tuningHelp.currentStrength" />
+                </div>
+                <div class="setting-row">
+                  <label :title="tuningHelp.softBoundaryStart">遊泳域の内側半径<br />(Boundary Start):</label>
+                  <input type="range" min="0" max="40" step="0.5" v-model.number="systemSettings.softBoundaryStart" :title="tuningHelp.softBoundaryStart" />
+                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.softBoundaryStart" :title="tuningHelp.softBoundaryStart" />
+                </div>
+                <div class="setting-row">
+                  <label :title="tuningHelp.softBoundaryRadius">遊泳域の外側半径<br />(Boundary Radius):</label>
+                  <input type="range" min="0" max="60" step="0.5" v-model.number="systemSettings.softBoundaryRadius" :title="tuningHelp.softBoundaryRadius" />
+                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.softBoundaryRadius" :title="tuningHelp.softBoundaryRadius" />
+                </div>
+                <div class="setting-row">
+                  <label :title="tuningHelp.softBoundarySteer">遊泳域へ戻す強さ<br />(Boundary Steer):</label>
+                  <input type="range" min="0" max="20" step="0.5" v-model.number="systemSettings.softBoundarySteer" :title="tuningHelp.softBoundarySteer" />
+                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.softBoundarySteer" :title="tuningHelp.softBoundarySteer" />
+                </div>
+                <div class="setting-row">
                   <label :title="tuningHelp.interactionStepFrames">相互作用更新間隔<br />(Frames / Update):</label>
                   <input type="range" min="1" max="4" step="1" v-model.number="systemSettings.interactionStepFrames" :title="tuningHelp.interactionStepFrames" />
                   <input class="value-input" type="number" min="1" max="4" step="1" v-model.number="systemSettings.interactionStepFrames" :title="tuningHelp.interactionStepFrames" />
@@ -472,6 +507,13 @@ const tuningHelp = {
   threatDecay: '脅威（捕食者などの危険度）が時間でどれだけ早く消えるか。大きいほど早く落ち着きます。',
   maxEscapeWeight: '逃避行動をどれだけ優先するか（0〜1）。1 に近いほど、危険時はほぼ逃げが優先されます。',
   baseEscapeStrength: '逃避の舵取り強度（目標速度へ寄せる強さ）。大きいほど素早く逃げ方向へ乗ります。',
+  escapeSpeedScale: '逃げるときに巡航速度の何倍まで速くなるか。',
+  alarmRelay: '驚きが隣の魚へ伝わる割合。大きいほど、群れの広い範囲へ波のように広がります。0で伝わりません。',
+  startleInterval: '捕食者がいなくても、1匹がふいに驚くまでの平均秒数。0で無効です。',
+  currentStrength: '場所と時間でゆっくり変わる潮の強さ。大きいほど群れの形がよく変わります。',
+  softBoundaryStart: '中心からこの距離を超えると、少しずつ中心へ向きを変え始めます。',
+  softBoundaryRadius: 'この距離で中心へ戻す強さが最大になります。0で遊泳域の制限がなくなります。',
+  softBoundarySteer: '遊泳域の外へ出た魚を戻す強さ。',
   schoolPullCoefficient: '大きな群れ（大クラスタ）へ引き寄せる強さ。大きいほど大群にまとまりやすいです。',
   schoolPullStartDistance: '大クラスタ中心からこの距離までは引力を掛けません。',
   schoolPullFullDistance: 'この距離で設定した大クラスタ引力が最大になります。',

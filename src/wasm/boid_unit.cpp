@@ -44,7 +44,7 @@ constexpr float kLeafDensityMinRadius = 0.25f;
 constexpr int kLeafSimpleDensityMode = 2;
 constexpr float kLeafSimpleDensityEpsilon = 1e-4f;
 constexpr std::size_t kCandidateCacheLimit = 16384; // thread-local reuse上限
-constexpr std::size_t kPredatorCacheLimit = 2048;
+constexpr std::size_t kPredatorCacheLimit = 8192;
 constexpr float kPredatorChaseScale = 6.0f;   // τ から追跡可能時間を算出する係数
 constexpr float kPredatorRestScale = 3.0f;    // τ から休憩時間を算出する係数
 constexpr float kPredatorChaseMin = 3.5f;     // 追跡時間の下限（秒）
@@ -128,6 +128,12 @@ inline float fastHash01(uint32_t x) {
   x *= 0x846ca68bu;
   x ^= x >> 16;
   return float(x & 0x00ffffffu) * (1.0f / 16777215.0f);
+}
+
+// 1 - exp(-rate * dt) の軽量近似。dt が大きくても 1 を超えない。
+inline float blendForRate(float rate, float dt) {
+  const float amount = rate * dt;
+  return amount / (1.0f + amount);
 }
 
 inline bool tryNormalizeXZ(const glm::vec3 &v, glm::vec3 &out) {
@@ -469,186 +475,113 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
         const glm::vec3 desiredVel = approachDir * desiredSpeed;
         acceleration += (desiredVel - velocity) * predatorWarmup * 0.75f;
       }
-     } else if (unit->buf->stresses[gIdx] > 0.1f ||
-       unit->buf->predatorThreats[gIdx] > 0.02f ||
-       glm::length2(unit->buf->predatorInfluences[gIdx]) > (0.001f * 0.001f)) {
-      // -----------------------------------------------
-      // 逃避挙動: 捕食者からの影響を逃走加速度に変換
-      // -----------------------------------------------
-      // 逃避優先度が 0（デッドゾーン含む）の場合、捕食者由来の処理自体が不要。
-      // ここでは「恐怖(threat)の減衰」だけ行い、逃避方向計算などはスキップする。
-      // 目的:
-      // - ユーザー期待: 逃避OFFなら捕食者由来の効果が走らない
-      // - 性能: 影響ベクトルの正規化や目標速度計算をホットループから外す
-      if (!escapeFeatureEnabled) {
-      unit->buf->predatorThreats[gIdx] = glm::max(
-        unit->buf->predatorThreats[gIdx] - gSimulationTuning.threatDecay * dt,
-        0.0f);
-      } else {
-      float currentStress = unit->buf->stresses[gIdx];
-      glm::vec3 storedInfluence = unit->buf->predatorInfluences[gIdx];
-      // `length()` は内部で sqrt を行うため、まず length2 を取り、必要なときだけ sqrt する。
-      const float predatorInfluenceMagnitude2 = glm::length2(storedInfluence);
-      const float predatorInfluenceMagnitude =
-        (predatorInfluenceMagnitude2 > 0.0f)
-          ? glm::sqrt(predatorInfluenceMagnitude2)
-          : 0.0f;
-
-      // threatState は applyPredatorSweep で蓄積した恐怖レベル (0-1)。
-      float threatState = unit->buf->predatorThreats[gIdx];
-      // 直接の影響が強い場合は threatState を補強（0-1 に正規化して混ぜる）。
-      float influenceThreat =
-        glm::clamp(predatorInfluenceMagnitude * 0.15f, 0.0f, 1.0f);
-      threatState = glm::max(threatState, influenceThreat);
-      float threatLevel = glm::clamp(threatState, 0.0f, 1.0f);
-
-      // 逃避ブレンドは「閾値で突然ON」にすると体感として“反応が遅い”になりやすい。
-      // そこで threatLevel に応じて滑らかに立ち上げる。
-      // - 低脅威: 小さく回避し始める（群れ行動を壊さない）
-      // - 高脅威: 逃避を優先（分離/整列/凝集との干渉を抑える）
-      // predatorInfluences は後段で減衰するため、ヒステリシスとしても効く。
-      // NOTE:
-      // - 閾値ベースだと「境界の外/内」で挙動が切り替わって見えやすい。
-      // - threatLevel(0..1) をそのまま連続関数でブレンド率へ変換し、
-      //   近いほどパッと(≈1)、そこまで近くないほどサッと(≈0〜中)にする。
-      const float escapeBlend = BoidUnit::easeOut(threatLevel) * effectiveEscapeWeight;
-
-      // 逃避加速度を計算（捕食者から遠ざかる方向）
-        glm::vec3 escapeForce = storedInfluence;
-        if (predatorInfluenceMagnitude > 0.001f) {
-          glm::vec3 fleeDir = storedInfluence / predatorInfluenceMagnitude;
-        // 逃避を「一定加速度を付ける」ではなく「目標速度へ舵取りする」形にする。
-        // - 速度がすでに逃走方向に乗っている場合は余計な加速が減り、挙動が滑らかになる。
-        // - threat が高いほど、目標速度を少し上げて危険時のキビキビ感を出す。
-        // 逃避を「一定加速度」ではなく「目標速度へ舵取り」で表現する。
-        // threatLevel が高いほど、舵取りも目標速度も少し強める。
-        const float fleeStrength =
-          gSimulationTuning.baseEscapeStrength * (0.95f + 1.75f * threatLevel) *
-          (1.0f + 0.2f * currentStress);
-        // threat が高いときだけ速度も少し強め、捕食者近傍の空隙形成を助ける。
-        const float desiredSpeed =
-            globalSpeciesParams[sid].maxSpeed * (1.0f + 0.3f * threatLevel);
-        const glm::vec3 desiredVel = fleeDir * desiredSpeed;
-          escapeForce = (desiredVel - velocity) * fleeStrength;
-        }
-
-      // 通常加速度と逃避加速度の合成
-      // - 低脅威: 小さくブレンドして“早めに”回避を開始
-      // - 高脅威: 逃避ブレンドが 1 に近づき、逃避を優先
-      if (escapeBlend > 0.0f) {
-        acceleration =
-            acceleration * (1.0f - escapeBlend) + escapeForce * escapeBlend;
-      }
-
-      // threat レベルを時間経過で減衰
-        float decayedThreat =
-            glm::max(threatState - gSimulationTuning.threatDecay * dt, 0.0f);
-        unit->buf->predatorThreats[gIdx] = decayedThreat;
-      }
-    } else {
-      // ストレスも影響もない場合は threat を徐々に減衰
-      unit->buf->predatorThreats[gIdx] = glm::max(
-          unit->buf->predatorThreats[gIdx] - gSimulationTuning.threatDecay * dt,
-          0.0f);
-    }
-    float currentStress = unit->buf->stresses[gIdx];
-    float stressFactor = 1.0f;
-
-    // 逃避優先度が0（デッドゾーン含む）の場合、
-    // 捕食者由来の恐怖/ストレスを速度・旋回へ反映しない（逃避OFF扱い）。
-    if (!globalSpeciesParams[sid].isPredator && !escapeFeatureEnabled) {
-      currentStress = 0.0f;
-      stressFactor = 1.0f;
     }
 
-    // stress(0..1) -> 速度/旋回のスケール。
-    // 閾値ベースだと境界で係数が飛んで「落ち着き方が急」に見えやすいので、
-    // 単純な連続カーブで作る（高stressほど効き、低stressは効きにくい）。
-    const float stress01 = glm::clamp(currentStress, 0.0f, 1.0f);
-    const float stressCurve = stress01 * stress01;
-    // 過度なスピードブーストは「瞬間的に速すぎる」違和感につながるため、
-    // 緩やかなカーブ + 上限で抑える。
-    stressFactor = 1.0f + 0.35f * stress01 + 0.65f * stressCurve;
-    stressFactor = glm::min(stressFactor, 1.85f);
+    const SimulationTuningParams &tuning = gSimulationTuning;
+    const SpeciesParams &params = globalSpeciesParams[sid];
+    const float individual = fastHash01(uint32_t(stableId) * 2654435761u);
 
-    float maxSpeed = globalSpeciesParams[sid].maxSpeed * stressFactor;
-    if (predatorOnBreak) {
-      maxSpeed *= kPredatorRestSpeedScale;
+    // 直接見た脅威と、近傍から伝わった脅威の強い方を使う。
+    float threat = 0.0f;
+    if (escapeFeatureEnabled) {
+      threat = glm::clamp(glm::max(unit->buf->predatorThreats[gIdx],
+                                   unit->buf->relayedThreats[gIdx]),
+                          0.0f, 1.0f);
+      const glm::vec3 influence = unit->buf->predatorInfluences[gIdx];
+      const float influenceLength2 = glm::length2(influence);
+      if (threat > 0.02f && influenceLength2 > 1e-6f) {
+        const glm::vec3 fleeDir = influence / glm::sqrt(influenceLength2);
+        const float escapeBlend =
+            BoidUnit::easeOut(threat) * effectiveEscapeWeight;
+        acceleration = glm::mix(
+            acceleration, fleeDir * (tuning.baseEscapeStrength * (1.0f + threat)),
+            escapeBlend);
+      }
+    }
+    unit->buf->predatorThreats[gIdx] =
+        glm::max(threat - tuning.threatDecay * dt, 0.0f);
+    unit->buf->relayedThreats[gIdx] = 0.0f;
+
+    if (!isPredator && tuning.currentStrength > 0.0f) {
+      // 場所と時間でゆっくり変わる潮。群れの形を一定にさせない。
+      const float t = simulation.getSimulationTimeSeconds();
+      acceleration +=
+          tuning.currentStrength *
+          glm::vec3(std::sin(position.z * 0.35f + t * 0.23f),
+                    0.4f * std::sin(position.x * 0.30f - t * 0.31f),
+                    std::cos(position.x * 0.33f - t * 0.19f));
+    }
+
+    // 遊泳域の外では中心へ向きを変える。逃避より後に加え、逃げた個体も戻す。
+    if (tuning.softBoundaryRadius > 0.0f) {
+      const float distance2 = glm::length2(position);
+      const float start = tuning.softBoundaryStart;
+      if (distance2 > start * start) {
+        const float distance = glm::sqrt(distance2);
+        const float pull = glm::smoothstep(
+            start, glm::max(tuning.softBoundaryRadius, start + 1e-3f), distance);
+        acceleration -=
+            position * (tuning.softBoundarySteer * pull / distance);
+      }
     }
 
     // -----------------------------------------------
-    // 共通処理: 速度予測と回転角制限
+    // 共通処理: steering は向きだけを決め、速さとは独立に旋回する
     // -----------------------------------------------
-    glm::vec3 desiredVelocity = velocity + acceleration * dt;
-    // 極小ベクトルの normalize はノイズを増幅して急反転/震えになりやすいので、
-    // 実用的な閾値に引き上げる。
     constexpr float MIN_DIR_LEN2 = 1e-8f;
+    const float oldSpeed2 = glm::length2(velocity);
+    const float oldSpeed = glm::sqrt(oldSpeed2);
+    const glm::vec3 oldDir = oldSpeed2 > MIN_DIR_LEN2
+                                 ? velocity / oldSpeed
+                                 : glm::vec3(0.0f, 0.0f, 1.0f);
+    const glm::vec3 desiredDir = safeNormalizeOr(oldDir + acceleration, oldDir);
 
-    // 平方根を避けて速度ゼロ判定しつつ方向を確定
-    float oldSpeedSq = glm::length2(velocity);
-    glm::vec3 oldDir = velocity;
-    if (oldSpeedSq > MIN_DIR_LEN2) {
-      oldDir /= glm::sqrt(oldSpeedSq);
+    // 目標速度。平常時は個体差と緩急を持ち、脅威で一気に上がる。
+    float targetSpeed = params.maxSpeed;
+    float speedLimit = params.maxSpeed;
+    float speedRate = params.lambda;
+    if (isPredator) {
+      if (predatorOnBreak) {
+        targetSpeed *= kPredatorRestSpeedScale;
+      } else if (unit->buf->predatorTargetIndices[gIdx] < 0) {
+        targetSpeed *= 0.85f;
+      }
     } else {
-      oldDir = glm::vec3(0.0f, 0.0f, 1.0f);
+      const float phase = individual * kTwoPi + framePhaseBase * 0.02f *
+                                                   (0.7f + 0.6f * individual);
+      const float along =
+          glm::clamp(glm::dot(acceleration, oldDir) * 0.06f, -0.4f, 0.4f);
+      const float calmSpeed = params.maxSpeed * (0.75f + 0.3f * individual) *
+                              (1.0f + 0.18f * std::sin(phase) + along);
+      speedLimit = params.maxSpeed * glm::max(tuning.escapeSpeedScale, 1.0f);
+      targetSpeed = glm::mix(calmSpeed, speedLimit, threat);
+      if (targetSpeed > oldSpeed) {
+        speedRate = glm::mix(params.lambda, 5.0f, threat);
+      }
     }
-
-    // `normalize` + `length` の重複 sqrt を避けてコスト削減
-    float desiredSpeedSq = glm::length2(desiredVelocity);
-    float speed = 0.0f;
-    glm::vec3 newDir = oldDir;
-    if (desiredSpeedSq > MIN_DIR_LEN2) {
-      speed = glm::sqrt(desiredSpeedSq);
-      newDir = desiredVelocity / speed;
-    }
+    const float speed =
+        oldSpeed + (targetSpeed - oldSpeed) * blendForRate(speedRate, dt);
     if (simulation.isBehaviorInspectorTarget(gIdx)) {
-      simulation.recordBehaviorDesiredMotion(gIdx, newDir, speed);
+      simulation.recordBehaviorDesiredMotion(gIdx, desiredDir, targetSpeed);
     }
 
-    // 旋回制限は「角度(acos)」を直接求めず、cos しきい値で判定する。
-    // - `acosf` は高コストなので、ホットループでは避ける。
-    // - 判定自体は angle > maxTurnStep  <=>  dot < cos(maxTurnStep) で同値。
-    const float dotProduct = glm::dot(oldDir, newDir);
-    const float clampedDot = glm::clamp(dotProduct, -1.0f, 1.0f);
-    float maxTurnCurvature = globalSpeciesParams[sid].maxTurnAngle * stressFactor;
-
-    if (globalSpeciesParams[sid].isPredator && !predatorOnBreak &&
-        unit->buf->predatorTargetIndices[gIdx] >= 0) {
-      maxTurnCurvature *= 1.5f; // 捕食者の追跡時は回転制限を緩和
-    }
-    if (currentStress > 0.7f) {
-      // 緊急時の旋回能力ブースト。
-      // 過剰なブーストは方向の過修正を招きやすいので、上限を抑える。
-      // currentStress ∈ [0.7, 1.0] -> factor ∈ [1.0, 1.6]
-      float emergencyTurnFactor =
-          1.0f + (currentStress - 0.7f) * (0.6f / 0.3f);
-      maxTurnCurvature *= emergencyTurnFactor;
-    }
-
-    // 1ステップで許容する旋回角(rad)。
-    // dt が大きいフレームで maxTurnAngle が高い場合、1ステップで180°近い反転が可能になり、
-    // 分離/逃避などのベクトルが揺れると「左右に振り子」のようなブルブルが起きやすい。
-    // そのため上限を π ではなく控えめな角度に抑える。
-    constexpr float kMaxTurnStepLimit = 0.8f; // 約69°
-    // speed がゼロ付近のときは方向ノイズだけが回ると破綻しやすいので、極小値で下駄を履かせる。
-    const float speedForTurn = glm::max(speed, 1e-4f);
-    const float maxTurnStep = glm::clamp(maxTurnCurvature * speedForTurn * dt, 0.0f, kMaxTurnStepLimit);
-
-    // maxTurnStep が 0 のときは無駄な軸計算を避ける。
-    if (maxTurnStep > 0.0f && clampedDot < std::cos(maxTurnStep)) {
-      if (simulation.isBehaviorInspectorTarget(gIdx)) {
+    // maxTurnAngle は角速度の上限。驚いた瞬間だけ C-start のように鋭く曲がる。
+    glm::vec3 newDir = oldDir;
+    glm::vec3 turnAxis = glm::cross(oldDir, desiredDir);
+    const float turnAxisLength = glm::length(turnAxis);
+    const float angle = std::atan2(turnAxisLength, glm::dot(oldDir, desiredDir));
+    if (angle > 1e-5f) {
+      turnAxis = turnAxisLength > 1e-4f ? turnAxis / turnAxisLength
+                                : buildFallbackTurnAxis(oldDir);
+      constexpr float kTurnResponse = 3.0f; // 目標方向へ寄せる速さ (1/sec)
+      const float eased =
+          angle * blendForRate(kTurnResponse * (1.0f + 3.0f * threat), dt);
+      const float limit = params.maxTurnAngle * (1.0f + 4.0f * threat) * dt;
+      if (eased > limit && simulation.isBehaviorInspectorTarget(gIdx)) {
         simulation.recordBehaviorTurnLimited(gIdx);
       }
-      glm::vec3 axis = glm::cross(oldDir, newDir);
-      float axisLength2 = glm::length2(axis);
-      if (axisLength2 > 1e-8f) {
-        axis /= glm::sqrt(axisLength2);
-      } else {
-        // 反平行などで cross が退化すると、旋回制限が効かずに暴れる。
-        axis = buildFallbackTurnAxis(oldDir);
-      }
-      // ここに到達している時点で angle > maxTurnStep が確定しているため、回転量は maxTurnStep 固定でよい。
-      newDir = approxRotate(oldDir, axis, maxTurnStep);
+      newDir = safeNormalizeOr(
+          approxRotate(oldDir, turnAxis, glm::min(eased, limit)), oldDir);
     }
 
     // -----------------------------------------------
@@ -683,7 +616,7 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
     // 共通処理: 速度クランプと位置更新
     // -----------------------------------------------
     float finalSpeed =
-        glm::clamp(speed, globalSpeciesParams[sid].minSpeed, maxSpeed);
+        glm::clamp(speed, params.minSpeed, speedLimit);
 
     if (simulation.isBehaviorInspectorTarget(gIdx)) {
       simulation.recordBehaviorFinalMotion(
@@ -835,6 +768,8 @@ void BoidUnit::applyInterUnitInfluence(BoidUnit *other, float dt) {
 
     // 全非捕食者種の警戒距離の最大値（BoidSimulation 側でキャッシュ済み）
     const float predatorEffectRange = simulation.getMaxPredatorAlertRadius();
+    // 捕食者がこの時間内に通る線分からの距離で脅威を測る (sim sec)。
+    constexpr float kPredatorPathHorizon = 1.2f;
 
     auto *soa = predatorUnit->buf;
 
@@ -843,6 +778,12 @@ void BoidUnit::applyInterUnitInfluence(BoidUnit *other, float dt) {
     // - 捕食者数は少ない想定なので、個体ごとのクエリを許容する。
     for (int predatorIdx : predatorUnit->indices) {
       const glm::vec3 predatorPos = soa->positions[predatorIdx];
+      const glm::vec3 path =
+          soa->velocities[predatorIdx] * kPredatorPathHorizon;
+      const float pathLength2 = glm::length2(path);
+      const glm::vec3 queryCenter = predatorPos + path * 0.5f;
+      const float queryRadius =
+          predatorEffectRange + 0.5f * glm::sqrt(pathLength2);
 
       // 捕食者スイープは「正確さ」より「それっぽさ」を優先できるため、
       // 周辺列挙を上限つき + ランダムサンプルにして空間探索コストを抑える。
@@ -860,7 +801,7 @@ void BoidUnit::applyInterUnitInfluence(BoidUnit *other, float dt) {
       }
 
         spatial_query::forEachBoidInSphereLimited(
-          simulation, predatorPos, predatorEffectRange, oversampleLimit,
+          simulation, queryCenter, queryRadius, oversampleLimit,
           [&](int idxB, int groupId) {
             if (groupId == predatorUnit->id) {
               return;
@@ -907,7 +848,12 @@ void BoidUnit::applyInterUnitInfluence(BoidUnit *other, float dt) {
         }
         const float alertRadiusSq = alertRadius * alertRadius;
 
-        const glm::vec3 toTarget = soa->positions[idxB] - predatorPos;
+        const glm::vec3 fromPredator = soa->positions[idxB] - predatorPos;
+        const float along =
+            pathLength2 > 1e-8f
+                ? glm::clamp(glm::dot(fromPredator, path) / pathLength2, 0.0f, 1.0f)
+                : 0.0f;
+        const glm::vec3 toTarget = fromPredator - path * along;
         const float d2 = glm::dot(toTarget, toTarget);
         if (d2 >= alertRadiusSq) {
           continue;
@@ -1265,7 +1211,7 @@ void BoidUnit::updateRecursive(float dt, bool updateInteraction,
         for (std::size_t index = 0; index < group.count; ++index) {
           buf->accelerations[group.indices[index]] = glm::vec3(0.0f);
         }
-        computeBoidInteraction(group, interactionElapsedDt, dt,
+        computeBoidInteraction(group, interactionElapsedDt,
                                interactionStressRiseBlend
 #ifdef BOIDS_INTERACTION_DIAGNOSTICS
                                , &diagnostics
@@ -1337,7 +1283,7 @@ inline float BoidUnit::easeOut(float t) {
  * - 捕食者の追跡ターゲット選択と更新
  */
 void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
-                                      float elapsedDt, float steeringDt,
+                                      float elapsedDt,
                                       float stressRiseBlend
 #ifdef BOIDS_INTERACTION_DIAGNOSTICS
                                       , InteractionDiagnostics *diagnostics
@@ -1417,6 +1363,16 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
   const float leafViewRangeSq = leafViewRange * leafViewRange;
   const float halfFovRad = glm::radians(leafParams.fieldOfViewDeg * 0.5f);
   const float leafCosHalfFovSq = std::cos(halfFovRad) * std::cos(halfFovRad);
+  const float leafCosHalfFov = std::cos(halfFovRad);
+  // 視野角が180度を超える種は、後方の死角だけを除いて見える。
+  const auto isInView = [&](float forwardDistance, float distanceSq) {
+    const float limitSq = leafCosHalfFovSq * distanceSq;
+    return leafCosHalfFov >= 0.0f
+               ? forwardDistance > 0.0f &&
+                     forwardDistance * forwardDistance >= limitSq
+               : forwardDistance >= 0.0f ||
+                     forwardDistance * forwardDistance <= limitSq;
+  };
   const float leafHeadAbs = std::abs(leafParams.bodyHeadLength);
   const float leafTailAbs = std::abs(leafParams.bodyTailLength);
   const float leafRadiusAbs = std::max(leafParams.bodyRadius, 0.0f);
@@ -1471,7 +1427,7 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
     float schoolDistance = 0.0f;
     bool hasSchoolCenterDir = false;
 
-    if (sid >= 0) {
+    if (sid >= 0 && selfParams.schoolPullEnabled) {
       const auto *schools = simulation.getSpeciesSchoolClusters(sid);
       if (schools) {
         // 新鮮な全 school を走査し、この個体に最も近い群れだけを選ぶ。
@@ -1494,8 +1450,6 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
           const glm::vec3 diff = school.center - pos;
           const float distSq = glm::dot(diff, diff);
           const float candidateSchoolRadius = glm::max(school.radius, 1.0f);
-          const float influenceRadius =
-              candidateSchoolRadius + glm::max(selfParams.cohesionRange, 0.0f);
 
           if (distSq < bestDistSq) {
             bestDistSq = distSq;
@@ -1526,7 +1480,6 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
         }
       }
     }
-    const float cosHalfFovSq = leafCosHalfFovSq;
 
     candidates.clear();
     if (globalSpeciesParams[sid].isPredator) {
@@ -1848,10 +1801,7 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
           // FOV判定: diffDot >= cosHalfFov * |diff|
           // sqrt を避けるために二乗比較へ変形する。
           const float diffDot = glm::dot(forward, diff);
-          if (diffDot <= 0.0f) {
-            continue;
-          }
-          if (diffDot * diffDot < cosHalfFovSq * distSq) {
+          if (!isInView(diffDot, distSq)) {
             continue;
           }
         }
@@ -2002,10 +1952,7 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
               // 視界判定（速度がゼロに近い場合は無条件許可）
               if (hasVel) {
                 const float diffDot = glm::dot(forward, diff);
-                if (diffDot <= 0.0f) {
-                  return;
-                }
-                if (diffDot * diffDot < cosHalfFovSq * distSq) {
+                if (!isInView(diffDot, distSq)) {
                   return;
                 }
               }
@@ -2054,8 +2001,8 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
               schoolConfidence);
           const float threatScatter =
               glm::smoothstep(0.10f, 0.55f, threatLevel);
+          // はぐれた個体は距離によらず群れへ戻す。
           clusterPull *= confidenceScale * (1.0f - threatScatter) *
-                         schoolInfluenceScale *
                          schoolPullStateScale(clusterDist, 0.0f);
           buf->accelerations[gIdx] += clusterDir * clusterPull;
           if (simulation.isBehaviorInspectorTarget(gIdx)) {
@@ -2089,8 +2036,18 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
       const float closeCheckRange = leafCloseCheckRange;
       const float closeCheckRangeSq = leafCloseCheckRangeSq;
       const float separationRange = leafSeparationRange;
+      const float alarmRelay = gSimulationTuning.alarmRelay;
+      float relayedThreat = 0.0f;
+      // 警戒した近傍へ強く向きを揃える。逃げる向きは整列を通じて伝わる。
+      // alignmentRange より遠い相手の影響は距離に反比例して弱める。
+      const auto alignmentWeight = [&](int neighbor, float distance) {
+        const float neighborThreat = buf->predatorThreats[neighbor];
+        relayedThreat = glm::max(relayedThreat, neighborThreat * alarmRelay);
+        return (1.0f + 4.0f * neighborThreat) *
+               glm::min(1.0f, selfParams.alignmentRange /
+                                  glm::max(distance, 1e-4f));
+      };
       int closeNeighborCount = 0;
-      int aggregatedNeighborCount = 0;
 
       // ---- 近傍(leaf内) ----
       for (int entryIndex = 0; entryIndex < activeCount; ++entryIndex) {
@@ -2117,7 +2074,6 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
           simulation.recordNeighborIndexDistance(
               sameCurrentGroup ? 0 : 1, gIdx, gNeighbor);
         }
-        ++aggregatedNeighborCount;
 #ifdef BOIDS_INTERACTION_DIAGNOSTICS
         BOIDS_DIAG_INCREMENT(cachedNeighborsAggregated);
         BOIDS_DIAG_INCREMENT(penetrationTests);
@@ -2190,7 +2146,8 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
         wCohSum += wCoh;
 
         // alignment も寿命でフェードさせ、近傍入れ替わりの急変を抑える。
-        sumAlign += buf->velocities[gNeighbor] * memoryFade;
+        sumAlign += safeNormalizeOr(buf->velocities[gNeighbor], glm::vec3(0.0f)) *
+                    (memoryFade * alignmentWeight(gNeighbor, dist));
       }
 
       // ---- 近傍(ユニット外: SpatialIndex 球検索) ----
@@ -2202,7 +2159,6 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
         if (sampleLocality) {
           simulation.recordNeighborIndexDistance(2, gIdx, gNeighbor);
         }
-        ++aggregatedNeighborCount;
 #ifdef BOIDS_INTERACTION_DIAGNOSTICS
         BOIDS_DIAG_INCREMENT(externalNeighborsAggregated);
         BOIDS_DIAG_INCREMENT(penetrationTests);
@@ -2251,7 +2207,8 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
 
         sumCohDir += diff * wCoh;
         wCohSum += wCoh;
-        sumAlign += buf->velocities[gNeighbor];
+        sumAlign += safeNormalizeOr(buf->velocities[gNeighbor], glm::vec3(0.0f)) *
+                    alignmentWeight(gNeighbor, dist);
       }
 
       // cohesionRange 内の近傍数で φ を更新し、薄さ検出を即時化する。
@@ -2262,9 +2219,7 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
         phi = 1.0f;
       }
 
-      // 近傍数は leaf 内 + 外部を合算したもので正規化する。
-      float invN = 1.0f / float(std::max(aggregatedNeighborCount, 1));
-
+      buf->relayedThreats[gIdx] = relayedThreat;
       // 以降の合成（凝集抑制など）には、直接検知した threat を反映する。
       threatLevel = glm::max(threatLevel, selfThreat);
 
@@ -2286,8 +2241,8 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
         BOIDS_DIAG_INCREMENT(forceNormalizations);
 #endif
         totalSeparation =
-            (sumSep * (1.0f / glm::sqrt(sepLen2))) *
-          globalSpeciesParams[sid].separation;
+            sumSep * (selfParams.separation /
+                      (glm::sqrt(sepLen2) + 0.1f * separationRange));
       }
 
       // 凝集の最終ベクトル（重みの総和で正規化、原点依存なし）
@@ -2301,22 +2256,19 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
 #endif
           const float edgeFactor =
               1.0f + glm::clamp(1.0f - phi, 0.0f, 1.0f); // 外縁ほど強化
-          totalCohesion = (cohDir * (1.0f / glm::sqrt(cohLen2))) *
-                          (selfParams.cohesion * edgeFactor);
+          // 中心に近いほど弱め、目標の周りで振動させない。
+          totalCohesion = cohDir * (selfParams.cohesion * edgeFactor /
+                                    (glm::sqrt(cohLen2) + separationRange));
         }
       }
       // 整列の最終ベクトル
-      glm::vec3 avgAlignVel = sumAlign * invN;
+      // 向きの差に比例させ、揃ったあとは力が残らないようにする。
       glm::vec3 totalAlignment = glm::vec3(0.0f);
-      glm::vec3 aliDir = avgAlignVel - vel;
-      float aliLen2 = glm::length2(aliDir);
-      if (aliLen2 > EPS) {
-#ifdef BOIDS_INTERACTION_DIAGNOSTICS
-        BOIDS_DIAG_INCREMENT(forceNormalizations);
-#endif
+      if (glm::length2(sumAlign) > EPS && hasVel) {
         totalAlignment =
-            (aliDir * (1.0f / glm::sqrt(aliLen2))) *
-          globalSpeciesParams[sid].alignment;
+            (safeNormalizeOr(sumAlign, glm::vec3(0.0f)) -
+             safeNormalizeOr(vel, glm::vec3(0.0f))) *
+            selfParams.alignment;
       }
 
       if (hasSchoolCenterDir) {
@@ -2361,7 +2313,10 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
             const float confidenceScale = glm::smoothstep(
                 kSchoolConfidencePullMin, kSchoolConfidencePullFull,
                 schoolConfidence);
-            clusterPull *= confidenceScale * schoolInfluenceScale *
+            // 近傍が半分未満の個体は、群れから遠くても引力を弱めない。
+            clusterPull *= confidenceScale *
+                           glm::mix(1.0f, schoolInfluenceScale,
+                                    glm::clamp(phi * 2.0f, 0.0f, 1.0f)) *
                            schoolPullStateScale(clusterDist, phi);
             // 脅威中は「群れ中心へ戻す」より「回避/散開」を優先する。
             const float threatScatter = glm::smoothstep(0.10f, 0.55f, threatLevel);
@@ -2398,49 +2353,6 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
             selectedSchoolDistance, schoolInfluenceScale);
       }
 
-      // --- 回転トルクによる向き補正（alignment方向へ向ける） ---
-      float velLen2_2 = glm::length2(vel);
-      if (velLen2_2 > EPS) {
-        // forward2 の正規化と speed を同時に得て、後段での sqrt を増やさない。
-        const float velSpeed = glm::sqrt(velLen2_2);
-        glm::vec3 forward2 = vel * (1.0f / velSpeed);
-
-        // 合成後のアライメントベクトルがゼロでないかチェック
-        float aliLen2_check = glm::length2(combinedAlignment);
-        if (aliLen2_check > EPS) {
-          glm::vec3 tgt2 =
-              combinedAlignment * (1.0f / glm::sqrt(aliLen2_check));
-          float dot2 = glm::clamp(glm::dot(forward2, tgt2), -1.0f, 1.0f);
-
-          // `acosf(dot)` は高コストなため、angle = atan2(|cross|, dot) で置き換える。
-          // |cross| は軸の正規化で必要なので、sqrt は1回で済む。
-          glm::vec3 axis2 = glm::cross(forward2, tgt2);
-          const float axisLen2 = glm::length2(axis2);
-          if (axisLen2 > EPS) {
-            const float axisLen = glm::sqrt(axisLen2);
-            const float ang2 = atan2f(axisLen, dot2);
-            if (ang2 > 1e-4f) {
-              axis2 *= (1.0f / axisLen);
-              float rot2 = std::min(
-                  ang2,
-                  globalSpeciesParams[sid].torqueStrength * steeringDt);
-              // maxTurnAngle は「最大曲率（距離あたりの回転量）」なので、
-              // 1ステップ上限角は curvature * speed * dt で算出する。
-              rot2 = std::min(
-                  rot2, globalSpeciesParams[sid].maxTurnAngle * velSpeed *
-                            steeringDt);
-              glm::vec3 newDir2 = approxRotate(forward2, axis2, rot2);
-
-              // 速度ベクトルを回転後の方向に更新（sqrtの重複を避ける）
-              vel = newDir2 * velSpeed;
-
-              // 加速度にもトルク分を加算
-              buf->accelerations[gIdx] +=
-                  axis2 * ang2 * globalSpeciesParams[sid].torqueStrength;
-            }
-          }
-        }
-      }
       // --- 最終的な加速度をバッファに書き込み ---
       buf->accelerations[gIdx] +=
           totalSeparation + combinedAlignment + combinedCohesion;

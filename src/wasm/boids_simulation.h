@@ -350,7 +350,10 @@ private:
 
     // 群れ状態の追従と寿命は simulation time で管理する。
     // tree 等の保守処理頻度は負荷に追従できるよう render frame 基準のままにする。
-    float simulationTimeSeconds_ = 0.0f;
+    void startleRandomBoid();
+  std::mt19937 startleRandom_{1u};
+  float nextStartleSeconds_ = 0.0f;
+  float simulationTimeSeconds_ = 0.0f;
     float clusterUpdateDtAccumulator_ = 0.0f;
     float interactionDtAccumulator_ = 0.0f;
     int interactionFrameCounter_ = 0;

@@ -1057,6 +1057,8 @@ void BoidSimulation::update(float dt) {
     updateSpeciesEnvelopes();
   }
 
+  startleRandomBoid();
+
   // 木構造全体を再帰的に更新
   const auto updateRecursiveStart = PhaseClock::now();
   if (root) {
@@ -1190,6 +1192,27 @@ void BoidSimulation::update(float dt) {
   }
   recordPhase(Phase::SplitMerge, splitMergeStart, 1);
 
+}
+
+// 捕食者がいなくても、ときどき1匹が驚く。警戒は近傍へ伝わり、群れに波を作る。
+void BoidSimulation::startleRandomBoid() {
+  const float interval = gSimulationTuning.startleInterval;
+  if (!(interval > 0.0f) || gSimulationTuning.maxEscapeWeight <= 0.0f ||
+      buf.positions.empty() || simulationTimeSeconds_ < nextStartleSeconds_) {
+    return;
+  }
+  std::uniform_real_distribution<float> unit(-1.0f, 1.0f);
+  nextStartleSeconds_ =
+      simulationTimeSeconds_ + interval * (1.0f + 0.6f * unit(startleRandom_));
+  std::uniform_int_distribution<std::size_t> pick(0, buf.positions.size() - 1);
+  const std::size_t index = pick(startleRandom_);
+  if (speciesParams_[buf.speciesIds[index]].isPredator) {
+    return;
+  }
+  const glm::vec3 direction(unit(startleRandom_), 0.4f * unit(startleRandom_),
+                            unit(startleRandom_));
+  buf.predatorThreats[index] = 1.0f;
+  buf.predatorInfluences[index] = direction;
 }
 
 void BoidSimulation::resetPhaseTimings() {
@@ -1348,6 +1371,8 @@ void BoidSimulation::initializeBoids(
     float velRange) {
   frameCount = 0;
   simulationTimeSeconds_ = 0.0f;
+  startleRandom_.seed(randomSeed_ + 1u);
+  nextStartleSeconds_ = 0.0f;
   clusterUpdateDtAccumulator_ = 0.0f;
   interactionDtAccumulator_ = 0.0f;
   interactionFrameCounter_ = 0;
@@ -1379,6 +1404,7 @@ void BoidSimulation::initializeBoids(
   std::fill(buf.obstacleAvoidanceIds.begin(), buf.obstacleAvoidanceIds.end(),
             -1);
   std::fill(buf.stresses.begin(), buf.stresses.end(), 0.0f);
+  std::fill(buf.predatorThreats.begin(), buf.predatorThreats.end(), 0.0f);
   std::fill(buf.predatorTargetIndices.begin(), buf.predatorTargetIndices.end(), -1);
   std::fill(buf.predatorTargetTimers.begin(), buf.predatorTargetTimers.end(), 0.0f);
   std::fill(buf.predatorRestTimers.begin(), buf.predatorRestTimers.end(), 0.0f);
@@ -1423,7 +1449,14 @@ void BoidSimulation::initializeBoids(
     if (speciesCount > 0) {
       const glm::vec3 meanVelocity = speciesVelocitySum / float(speciesCount);
       for (int i = 0; i < speciesCount; ++i) {
-        buf.velocities[speciesBegin + i] -= meanVelocity;
+        // 乱数の微小速度から向きを揃え直す待ち時間をなくすため、
+        // 最初から中心の周りを緩く回る向きで泳がせる。
+        const glm::vec3 p = buf.positions[speciesBegin + i];
+        const glm::vec3 swirl =
+            glm::vec3(-p.z, 0.0f, p.x) /
+            glm::max(glm::sqrt(p.x * p.x + p.z * p.z), 1e-3f);
+        buf.velocities[speciesBegin + i] +=
+            swirl * species.maxSpeed - meanVelocity;
       }
     }
   }

@@ -45,6 +45,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-native-benchmark
 
 正当性比較はRelease、seed 1、fixed dt 1/60、1 taskで行う。詳細は `scripts/bench.md` を参照する。
 
+群れの挙動を数値で採点する場合（`npm run build-native`の後）:
+
+```powershell
+npm run evaluate
+npm run evaluate -- species0.alignment=4 tuning.alarmRelay=0.8
+npm run evaluate -- --seconds=180 --count=1500 --seeds=2
+npm run evaluate -- --tune=5 species0.alignment species0.cohesion
+```
+
+既定値は`src/state/flockDefaults.mjs`をアプリと共有し、目標範囲は`scripts/evaluate-behavior.mjs`の`TARGETS`に置く。`--tune`は結果を表示するだけで、既定値を書き換えない。
+
 ## WASM
 
 ```powershell

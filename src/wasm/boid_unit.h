@@ -53,7 +53,7 @@ public:
     bool isBoidUnit() const;
     void computeBoundingSphere();
     void computeBoidInteraction(const SpatialGroup &group,
-                                float elapsedDt, float steeringDt,
+                                float elapsedDt,
                                 float stressRiseBlend
 #ifdef BOIDS_INTERACTION_DIAGNOSTICS
                                 , InteractionDiagnostics *diagnostics

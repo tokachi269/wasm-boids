@@ -439,9 +439,14 @@ export class WasmtimeBridge {
       interactionStepFrames: Math.max(1, Math.min(4, Math.round(toNumber(params.interactionStepFrames, 2)))),
 
       // 散らばり過ぎ防止（固定ワールド原点を基準にした見えないソフト境界）。
-      softBoundaryRadius: Math.max(0, toNumber(params.softBoundaryRadius, 100.0)),
-      softBoundaryStart: Math.max(0, toNumber(params.softBoundaryStart, 70.0)),
-      softBoundarySteer: Math.max(0, toNumber(params.softBoundarySteer, 0.25)),
+      softBoundaryRadius: Math.max(0, toNumber(params.softBoundaryRadius, 14)),
+      softBoundaryStart: Math.max(0, toNumber(params.softBoundaryStart, 6)),
+      softBoundarySteer: Math.max(0, toNumber(params.softBoundarySteer, 8)),
+
+      alarmRelay: toNumber(params.alarmRelay, 0.88),
+      startleInterval: toNumber(params.startleInterval, 5),
+      escapeSpeedScale: toNumber(params.escapeSpeedScale, 3),
+      currentStrength: toNumber(params.currentStrength, 0.6),
     });
   }
 
@@ -920,14 +925,12 @@ function buildSpeciesParams(wasm, settings) {
       tau: toNumber(raw.tau, 0),
       horizontalTorque: toNumber(raw.horizontalTorque, 0),
       velocityEpsilon: toNumber(raw.velocityEpsilon, 0.0001),
-      torqueStrength: toNumber(raw.torqueStrength, 0),
       // 形状パラメータは省略された場合もデフォルト値で補完しておく。
       bodyHeadLength: toNumber(raw.bodyHeadLength, -0.15),
       bodyTailLength: toNumber(raw.bodyTailLength, 0.33),
       bodyRadius: toNumber(raw.bodyRadius, 0.035),
       predatorAlertRadius: toNumber(raw.predatorAlertRadius, 1.0),
       isPredator: Boolean(raw.isPredator),
-      densityReturnStrength: toNumber(raw.densityReturnStrength ?? raw.centerAttractStrength, 0.0),
       schoolPullEnabled:
         typeof raw.schoolPullEnabled === 'boolean'
           ? raw.schoolPullEnabled

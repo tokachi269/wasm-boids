@@ -5,7 +5,7 @@ const STORAGE_KEY = 'boids_settings';
 // - 重大な挙動変更（パラメータの意味変更/追加/削除）が入った場合に +1 する。
 // - メジャーが一致しない（または未保存=旧ユーザ）場合は、localStorage の設定を使わず
 //   デフォルト設定で上書きし、再アクセス時の「変な動き」を防ぐ。
-const SETTINGS_SCHEMA_MAJOR_VERSION = 2;
+const SETTINGS_SCHEMA_MAJOR_VERSION = 3;
 const STORAGE_VERSION_KEY = 'boids_settings_schema_major';
 const DEFAULT_SPECIES_FALLBACK = {
   species: 'Species',
@@ -18,18 +18,16 @@ const DEFAULT_SPECIES_FALLBACK = {
   alignmentRange: 1,
   maxSpeed: 0.35,
   minSpeed: 0,
-  // maxTurnAngle は「最大曲率（移動距離あたりの回転量）」。
-  maxTurnAngle: 0.75,
+  // maxTurnAngle は旋回角速度の上限。
+  maxTurnAngle: 0.35,
   maxNeighbors: 4,
   horizontalTorque: 0.03,
-  torqueStrength: 1.0,
-  lambda: 0.8,
+  lambda: 0.4,
   tau: 0.8,
   velocityEpsilon: 0.0001,
   predatorAlertRadius: 1,
   isPredator: false,
   speciesId: 0,
-  densityReturnStrength: 10.0,
   schoolPullEnabled: true,
 };
 
@@ -370,19 +368,13 @@ function sanitizeSpeciesEntry(entry = {}, fallback = DEFAULT_SPECIES_FALLBACK) {
   result.alignmentRange = Math.max(0, toFinite(merged.alignmentRange, base.alignmentRange ?? 0));
   result.maxSpeed = Math.max(0, toFinite(merged.maxSpeed, base.maxSpeed ?? 0));
   result.minSpeed = Math.max(0, toFinite(merged.minSpeed, base.minSpeed ?? 0));
-  // maxTurnAngle は「最大曲率（移動距離あたりの回転量）」。
+  // maxTurnAngle は旋回角速度の上限。
   result.maxTurnAngle = Math.max(0, toFinite(merged.maxTurnAngle, base.maxTurnAngle ?? 0));
   result.horizontalTorque = toFinite(merged.horizontalTorque, base.horizontalTorque ?? 0);
-  result.torqueStrength = toFinite(merged.torqueStrength, base.torqueStrength ?? 0);
   result.lambda = toFinite(merged.lambda, base.lambda ?? 0);
   result.tau = toFinite(merged.tau, base.tau ?? 0);
   result.velocityEpsilon = Math.max(0, toFinite(merged.velocityEpsilon, base.velocityEpsilon ?? 0.0001));
   result.predatorAlertRadius = Math.max(0, toFinite(merged.predatorAlertRadius, base.predatorAlertRadius ?? 1));
-  const baseReturnStrength = base.densityReturnStrength ?? base.centerAttractStrength ?? 0;
-  const mergedReturnStrength =
-    merged.densityReturnStrength ?? merged.centerAttractStrength ?? baseReturnStrength;
-  result.densityReturnStrength = Math.max(0, toFinite(mergedReturnStrength, baseReturnStrength));
-
   const speciesName = typeof merged.species === 'string' ? merged.species.trim() : '';
   result.species = speciesName || base.species || DEFAULT_SPECIES_FALLBACK.species;
   result.isPredator = Boolean(merged.isPredator);

@@ -194,11 +194,9 @@ std::vector<SpeciesParams> NativeSimulation::getDefaultSettings() const {
   boids.lambda = 1.0f;
   boids.tau = 1.0f;
   boids.horizontalTorque = 0.02f;
-  boids.torqueStrength = 10.0f;
   boids.fieldOfViewDeg = 180.0f;
   boids.predatorAlertRadius = 1.0f;
   boids.isPredator = false;
-  boids.densityReturnStrength = 50.0f;
   
   defaults.push_back(boids);
 
@@ -221,7 +219,6 @@ std::vector<SpeciesParams> NativeSimulation::getDefaultSettings() const {
   predator.lambda = 0.05f;
   predator.tau = 1.0f;
   predator.horizontalTorque = 0.022f;
-  predator.torqueStrength = 0.0f;
   predator.predatorAlertRadius = 0.8f;
   predator.isPredator = true;
 

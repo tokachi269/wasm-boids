@@ -51,6 +51,11 @@ void setSimulationTuningParams(const SimulationTuningParams &params) {
     gSimulationTuning.interactionStepFrames =
       std::clamp(gSimulationTuning.interactionStepFrames, 1, 4);
 
+    gSimulationTuning.alarmRelay = std::clamp(gSimulationTuning.alarmRelay, 0.0f, 0.95f);
+    gSimulationTuning.startleInterval = std::max(gSimulationTuning.startleInterval, 0.0f);
+    gSimulationTuning.escapeSpeedScale = std::max(gSimulationTuning.escapeSpeedScale, 1.0f);
+    gSimulationTuning.currentStrength = std::max(gSimulationTuning.currentStrength, 0.0f);
+
     // ソフト境界は「無効化しやすさ」と「破綻防止」を優先してクランプ。
     gSimulationTuning.softBoundaryRadius = std::max(gSimulationTuning.softBoundaryRadius, 0.0f);
     gSimulationTuning.softBoundaryStart = std::max(gSimulationTuning.softBoundaryStart, 0.0f);
@@ -120,13 +125,11 @@ value_object<SpeciesParams>("SpeciesParams")
     .field("lambda", &SpeciesParams::lambda)
     .field("tau", &SpeciesParams::tau)
     .field("horizontalTorque", &SpeciesParams::horizontalTorque)
-    .field("torqueStrength", &SpeciesParams::torqueStrength)
     .field("bodyHeadLength", &SpeciesParams::bodyHeadLength)
     .field("bodyTailLength", &SpeciesParams::bodyTailLength)
     .field("bodyRadius", &SpeciesParams::bodyRadius)
     .field("predatorAlertRadius", &SpeciesParams::predatorAlertRadius)
     .field("isPredator", &SpeciesParams::isPredator)
-    .field("densityReturnStrength", &SpeciesParams::densityReturnStrength)
     .field("schoolPullEnabled", &SpeciesParams::schoolPullEnabled);
 
 value_object<SimulationTuningParams>("SimulationTuningParams")
@@ -138,6 +141,10 @@ value_object<SimulationTuningParams>("SimulationTuningParams")
     .field("schoolPullFullDistance", &SimulationTuningParams::schoolPullFullDistance)
     .field("schoolPullDenseScale", &SimulationTuningParams::schoolPullDenseScale)
     .field("interactionStepFrames", &SimulationTuningParams::interactionStepFrames)
+    .field("alarmRelay", &SimulationTuningParams::alarmRelay)
+    .field("startleInterval", &SimulationTuningParams::startleInterval)
+    .field("escapeSpeedScale", &SimulationTuningParams::escapeSpeedScale)
+    .field("currentStrength", &SimulationTuningParams::currentStrength)
     .field("softBoundaryRadius", &SimulationTuningParams::softBoundaryRadius)
     .field("softBoundaryStart", &SimulationTuningParams::softBoundaryStart)
     .field("softBoundarySteer", &SimulationTuningParams::softBoundarySteer);

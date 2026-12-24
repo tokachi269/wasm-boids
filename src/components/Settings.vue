@@ -99,27 +99,20 @@
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.densityReturnStrength">密度復帰強度<br />(Density Return):</label>
-          <input type="range" v-model.number="settings.densityReturnStrength" min="0" max="80" step="0.5" :title="settingHelp.densityReturnStrength" />
-          <span v-if="!editingDensityReturnStrength" class="editable-value" @click="startEditDensityReturnStrength" :title="settingHelp.densityReturnStrength + '（クリックして編集）'">{{ settings.densityReturnStrength }}</span>
-          <input v-else ref="densityReturnStrengthInput" class="value-input" type="number" v-model.number="settings.densityReturnStrength" min="0" max="120" step="0.5" @blur="stopEditDensityReturnStrength" @keyup.enter="stopEditDensityReturnStrength" :title="settingHelp.densityReturnStrength" />
-        </div>
-
-        <div class="setting-row">
           <label :title="settingHelp.schoolPullEnabled">大クラスタ引力を反映<br />(School Pull Enabled):</label>
           <input type="checkbox" v-model="settings.schoolPullEnabled" :title="settingHelp.schoolPullEnabled" />
           <span :title="settingHelp.schoolPullEnabled">{{ settings.schoolPullEnabled }}</span>
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.maxSpeed">最大速度<br />(Max Speed):</label>
+          <label :title="settingHelp.maxSpeed">巡航速度<br />(Cruise Speed):</label>
           <input type="range" v-model.number="settings.maxSpeed" min="0.1" max="1.5" step="0.01" :title="settingHelp.maxSpeed" />
           <span v-if="!editingMaxSpeed" class="editable-value" @click="startEditMaxSpeed" :title="settingHelp.maxSpeed + '（クリックして編集）'">{{ settings.maxSpeed }}</span>
           <input v-else ref="maxSpeedInput" class="value-input" type="number" v-model.number="settings.maxSpeed" min="0.1" max="2" step="0.01" @blur="stopEditMaxSpeed" @keyup.enter="stopEditMaxSpeed" :title="settingHelp.maxSpeed" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.maxTurnAngle">最大曲がり<br />(Max Curvature):</label>
+          <label :title="settingHelp.maxTurnAngle">旋回の速さ<br />(Turn Rate):</label>
           <input type="range" v-model.number="settings.maxTurnAngle" min="0" max="1" step="0.01" :title="settingHelp.maxTurnAngle" />
           <span v-if="!editingMaxTurnAngle" class="editable-value" @click="startEditMaxTurnAngle" :title="settingHelp.maxTurnAngle + '（クリックして編集）'">{{ settings.maxTurnAngle }}</span>
           <input v-else ref="maxTurnAngleInput" class="value-input" type="number" v-model.number="settings.maxTurnAngle" min="0" max="60" step="0.01" @blur="stopEditMaxTurnAngle" @keyup.enter="stopEditMaxTurnAngle" :title="settingHelp.maxTurnAngle" />
@@ -140,17 +133,10 @@
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.torqueStrength">回転トルク強度<br />(Torque Strength):</label>
-          <input type="range" v-model.number="settings.torqueStrength" min="0.0" max="3" step="0.01" :title="settingHelp.torqueStrength" />
-          <span v-if="!editingTorqueStrength" class="editable-value" @click="startEditTorqueStrength" :title="settingHelp.torqueStrength + '（クリックして編集）'">{{ settings.torqueStrength }}</span>
-          <input v-else ref="torqueStrengthInput" class="value-input" type="number" v-model.number="settings.torqueStrength" min="0.0" max="5" step="0.001" @blur="stopEditTorqueStrength" @keyup.enter="stopEditTorqueStrength" :title="settingHelp.torqueStrength" />
-        </div>
-
-        <div class="setting-row">
-          <label :title="settingHelp.lambda">減衰係数<br />(Damping Coefficient):</label>
-          <input type="range" v-model.number="settings.lambda" min="0" max="0.3" step="0.001" :title="settingHelp.lambda" />
+          <label :title="settingHelp.lambda">速さの戻り<br />(Speed Response):</label>
+          <input type="range" v-model.number="settings.lambda" min="0.05" max="2" step="0.01" :title="settingHelp.lambda" />
           <span v-if="!editingLambda" class="editable-value" @click="startEditLambda" :title="settingHelp.lambda + '（クリックして編集）'">{{ settings.lambda }}</span>
-          <input v-else ref="lambdaInput" class="value-input" type="number" v-model.number="settings.lambda" min="0" max="1" step="0.001" @blur="stopEditLambda" @keyup.enter="stopEditLambda" :title="settingHelp.lambda" />
+          <input v-else ref="lambdaInput" class="value-input" type="number" v-model.number="settings.lambda" min="0.05" max="5" step="0.01" @blur="stopEditLambda" @keyup.enter="stopEditLambda" :title="settingHelp.lambda" />
         </div>
 
         <div class="setting-row">
@@ -204,14 +190,12 @@ const settingHelp = {
   alignment: '進行方向を揃える強さ。大きいほど同じ向きに泳ぐ。',
   alignmentRange: '整列を効かせる距離。近い仲間だけを見るか、少し遠くまで見るかが変わる。',
   predatorAlertRadius: '捕食者に反応し始める距離。大きいほど早めに逃げる。',
-  densityReturnStrength: '群れの密度が崩れたときに、元の密度へ戻ろうとする強さ。',
   schoolPullEnabled: 'この種族に対して大クラスタ引力係数を使うかどうか。OFF にすると大群側へ寄る補助だけ止まる。',
-  maxSpeed: '移動速度の上限。',
-  maxTurnAngle: '移動距離あたりの曲がりやすさの上限。大きいほど小回りが利く（速度を変えても曲がり方が崩れにくい）。',
+  maxSpeed: '平常時に泳ぐ速さの目安。逃避時はこの値に「逃避速度倍率」を掛けた速さまで上がる。',
+  maxTurnAngle: '平常時に曲がる速さの上限。泳ぐ速さには影響されない。驚いたときは自動で最大5倍まで上がる。',
   maxNeighbors: '近傍として見る最大数。小さいと局所的、大きいと全体的な動きになる。',
   horizontalTorque: '上下方向の傾きを水平へ戻す強さ。',
-  torqueStrength: '回転の反応の強さ。',
-  lambda: '動きの減衰（抵抗）。大きいほど勢いが落ちやすい。',
+  lambda: '巡航速度へ戻る速さ。小さいほど驚いたあとの勢いが長く残る。',
   tau: '過去の状態をどれくらい残すか（記憶時間）。大きいほど反応が遅れて滑らかになる。',
   isPredator: 'この種族を捕食者として扱う（他の種族が避ける対象になる）。',
 };
@@ -300,11 +284,6 @@ const predatorAlertRadiusInput = ref(null);
 function startEditPredatorAlertRadius() { startEditNumber(editingPredatorAlertRadius, predatorAlertRadiusInput); }
 function stopEditPredatorAlertRadius() { stopEditNumber(editingPredatorAlertRadius); }
 
-const editingDensityReturnStrength = ref(false);
-const densityReturnStrengthInput = ref(null);
-function startEditDensityReturnStrength() { startEditNumber(editingDensityReturnStrength, densityReturnStrengthInput); }
-function stopEditDensityReturnStrength() { stopEditNumber(editingDensityReturnStrength); }
-
 const editingMaxSpeed = ref(false);
 const maxSpeedInput = ref(null);
 function startEditMaxSpeed() { startEditNumber(editingMaxSpeed, maxSpeedInput); }
@@ -324,11 +303,6 @@ const editingHorizontalTorque = ref(false);
 const horizontalTorqueInput = ref(null);
 function startEditHorizontalTorque() { startEditNumber(editingHorizontalTorque, horizontalTorqueInput); }
 function stopEditHorizontalTorque() { stopEditNumber(editingHorizontalTorque); }
-
-const editingTorqueStrength = ref(false);
-const torqueStrengthInput = ref(null);
-function startEditTorqueStrength() { startEditNumber(editingTorqueStrength, torqueStrengthInput); }
-function stopEditTorqueStrength() { stopEditNumber(editingTorqueStrength); }
 
 const editingLambda = ref(false);
 const lambdaInput = ref(null);

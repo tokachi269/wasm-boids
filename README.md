@@ -67,7 +67,7 @@ clusterは群れ全体の状態推定に使用し、個体間の通常の群泳�
 
 ### 捕食者
 
-通常魚は `predatorAlertRadius` 内の捕食者を検知し、逃避方向と脅威状態を更新します。脅威は時間とともに減衰し、逃避中は通常の群泳より回避を優先します。
+通常魚は `predatorAlertRadius` 内の捕食者を検知し、逃避方向と脅威状態を更新します。捕食者の現在位置ではなく、直近の進路からの距離で脅威を測ります。脅威は近傍へ減衰しながら伝わり、整列を通じて逃げる向きも広がります。脅威は時間とともに減衰し、逃避中は通常の群泳より回避を優先します。
 
 捕食者側は対象の追跡と休止状態を持ちます。通常魚の局所相互作用とは別経路で処理します。
 
@@ -78,11 +78,12 @@ clusterは群れ全体の状態推定に使用し、個体間の通常の群泳�
 姿勢制御は主に次の要素から構成されます。
 
 - 目標方向への回転応答
-- 移動距離あたりの最大曲率
+- 旋回角速度の上限
 - 水平化トルク
-- 最小 / 最大速度
+- 巡航速度と、脅威に応じた逃避速度
+- 遊泳域の外縁で中心へ戻す操舵
 
-`maxTurnAngle` は単純な角速度上限ではなく、移動距離に対する最大曲率として扱います。
+操舵は進む向きだけを決め、速さは独立に目標値へ近づけます。そのため速度を変えても、旋回や群れの調整をやり直す必要はありません。`maxTurnAngle` は速さに依存しない角速度上限で、脅威を受けた間だけ引き上げます。
 
 時間に意味を持つ状態は経過時間を基準に更新します。近傍寿命、脅威・ストレスの減衰、cluster追跡などが該当します。tree rebuild、leaf再収集、reorderなどの保守処理は物理状態とは分離し、所定のframe間隔で実行します。
 
@@ -225,12 +226,11 @@ UIには、魚種ごとの挙動を決める `SpeciesParams` と、全体へ作�
 | `cohesion`, `cohesionRange` | 近傍側へ寄る強さと、その参照距離 |
 | `separation`, `separationRange` | 近すぎる個体から離れる強さと、作用距離 |
 | `alignment`, `alignmentRange` | 近傍の速度方向へ揃える強さと、その参照距離 |
-| `maxSpeed` | 速度の上限 |
+| `maxSpeed` | 平常時の巡航速度の目安。逃避時は `escapeSpeedScale` 倍まで上がる |
 | `maxNeighbors` | 近傍として保持する最大数。挙動と探索量の両方に影響する |
-| `maxTurnAngle` | 最大曲率。移動距離あたりの回転量を制限する |
-| `torqueStrength` | 目標方向へ姿勢を合わせる反応の強さ |
+| `maxTurnAngle` | 旋回角速度の上限。速さには依存しない |
 | `horizontalTorque` | 上下方向の傾きを水平へ戻す強さ |
-| `lambda` | 速度の減衰係数 |
+| `lambda` | 巡航速度へ戻る速さ |
 | `tau` | 通常魚が同じ近傍IDを保持する時間。寄与は寿命まで徐々に減衰する |
 | `predatorAlertRadius` | 捕食者を検知して逃避を始める距離 |
 | `schoolPullEnabled` | その魚種へschool clusterによる復帰補助を適用するか |
@@ -243,6 +243,11 @@ UIには、魚種ごとの挙動を決める `SpeciesParams` と、全体へ作�
 | `threatDecay` | 捕食者から離れた後に脅威状態が減衰する速さ |
 | `maxEscapeWeight` | 通常の群泳に対して逃避をどこまで優先するか |
 | `baseEscapeStrength` | 捕食者から離れる操舵の強さ |
+| `escapeSpeedScale` | 逃避時の速度倍率 |
+| `alarmRelay` | 脅威が近傍へ伝わる割合 |
+| `startleInterval` | 自発的な驚きの平均間隔（秒） |
+| `currentStrength` | 群れの形を変える潮の強さ |
+| `softBoundaryStart`, `softBoundaryRadius`, `softBoundarySteer` | 遊泳域の内側・外側の半径と、中心へ戻す強さ |
 | `schoolPullCoefficient` | 関連付けられたschool clusterへ戻す力の基準値 |
 | `schoolPullStartDistance` | cluster中心から、この距離までは復帰力を掛けない |
 | `schoolPullFullDistance` | 設定した復帰力へ到達する中心距離 |
