@@ -626,27 +626,28 @@ let oceanSurface = null; // 天球の上側に重ねる水面の揺らぎ
 let underwaterEnvMap = null; // 海中スペキュラ用 PMREM 環境マップ
 
 /*
-  起動直後（ユーザーがカメラ操作する前）は、群れ全体が画面中央に来るように
-  「クラスタ（中心座標）」へ OrbitControls の target を滑らかに合わせる。
-  - ユーザーが操作を開始したら即座に無効化する（意図しない自動追従を避ける）。
-  - cluster は WASM 側の集計で得られるため、個体数に対して軽量。
-  - 追従中だけ clusterData を取得し、不要な負荷を避ける。
+  ユーザーが操作するまで、カメラを主役の群れと一緒にゆっくり動かす。
+  - 操作を始めたら即座に止め、しばらく操作がなければ再び追う。
+  - 群れの位置は WASM 側の集計（cluster）を使うので、個体数に対して軽量。
 */
-const startupCameraLookAt = {
-  active: true,
-  userInteracted: false,
-  controlsHooked: false,
-  startedAtMs: 0,
-  maxDurationMs: 6000,
+const schoolCamera = {
+  following: true,
   lastUserInteractionAtMs: 0,
   resumeAfterIdleMs: 60000,
-  fadeInDurationMs: 10000,
-  smoothingSpeed: 4.0, // 大きいほど速く追従（指数平滑）
+  followSpeed: 0.8, // 大きいほど速く追う (1/秒)
 };
+const schoolCenter = new THREE.Vector3();
+const schoolCameraStep = new THREE.Vector3();
 
-// GC を避けるため、Vector3 は使い回す。
-const startupClusterTarget = new THREE.Vector3(0, 0, 0);
-const startupClusterTargetScratch = new THREE.Vector3(0, 0, 0);
+// 群れの半径は匹数の立方根に比例するので、画面に収まる距離も同じ比で変える。
+function placeCameraForSchool() {
+  const count = settings.find((entry) => !entry.isPredator)?.count ?? 0;
+  const scale = THREE.MathUtils.clamp(Math.cbrt(count / 20000), 0.4, 1.5);
+  // 縦長の画面では、横にはみ出しにくい距離まで下げる。
+  const portrait = Math.max(1, 0.7 / camera.aspect);
+  camera.position.set(12, 0, 12).multiplyScalar(scale * portrait);
+  camera.position.y = -3;
+}
 
 const paused = ref(false);
 
@@ -1007,28 +1008,13 @@ function restoreCameraStateAfterRecovery() {
   controls.update();
 
   // 復旧後は自動注視を無効化（ユーザーが見ていた視点を優先）。
-  startupCameraLookAt.active = false;
-  startupCameraLookAt.userInteracted = true;
-  startupCameraLookAt.lastUserInteractionAtMs = performance.now();
+  schoolCamera.following = false;
+  schoolCamera.lastUserInteractionAtMs = performance.now();
 }
 
 function markCameraInteraction() {
-  startupCameraLookAt.active = false;
-  startupCameraLookAt.userInteracted = true;
-  startupCameraLookAt.lastUserInteractionAtMs = performance.now();
-}
-
-function resumeAutoLookAtIfIdle() {
-  if (startupCameraLookAt.active || !startupCameraLookAt.userInteracted) {
-    return;
-  }
-  const idleMs = performance.now() - startupCameraLookAt.lastUserInteractionAtMs;
-  if (idleMs < startupCameraLookAt.resumeAfterIdleMs) {
-    return;
-  }
-  startupCameraLookAt.active = true;
-  startupCameraLookAt.userInteracted = false;
-  startupCameraLookAt.startedAtMs = performance.now();
+  schoolCamera.following = false;
+  schoolCamera.lastUserInteractionAtMs = performance.now();
 }
 
 function shouldAttemptWebglRecovery() {
@@ -1380,7 +1366,7 @@ function initThreeJS() {
   oceanSphere = createOceanSphere();
 
   camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 1000);
-  camera.position.set(12, -3, 12); // 既定の2万匹の群れを外から見渡せる距離
+  placeCameraForSchool();
   camera.lookAt(0, 0, 0);
 
   // まず WebGL2 を試し、ダメなら WebGL1 にフォールバックする。
@@ -1447,14 +1433,9 @@ function initThreeJS() {
   controls.enableDamping = true; // なめらかな操作
   controls.dampingFactor = 0.1;
 
-  // 起動直後だけ、クラスタ中心へ注視点を滑らかに合わせる。
   // OrbitControls の start イベントでユーザー操作開始を検出できる。
-  startupCameraLookAt.active = true;
-  startupCameraLookAt.userInteracted = false;
-  startupCameraLookAt.startedAtMs = performance.now();
-  startupCameraLookAt.lastUserInteractionAtMs = startupCameraLookAt.startedAtMs;
   // controls は context 復旧で作り直されるため、毎回フックし直す。
-  startupCameraLookAt.controlsHooked = true;
+  schoolCamera.following = true;
   controls.addEventListener("start", () => {
     markCameraInteraction();
   });
@@ -1573,46 +1554,21 @@ function computeSpeciesClusterWeightedCenter(clusterData, outCenter) {
   return true;
 }
 
-function shouldAutoLookAtClusterCenter() {
-  resumeAutoLookAtIfIdle();
-  if (!startupCameraLookAt.active || startupCameraLookAt.userInteracted) {
-    return false;
+function followSchool(deltaTime) {
+  if (!schoolCamera.following) {
+    const idleMs = performance.now() - schoolCamera.lastUserInteractionAtMs;
+    if (idleMs < schoolCamera.resumeAfterIdleMs) return;
+    schoolCamera.following = true;
   }
-  if (!camera || !controls) {
-    return false;
-  }
-  const elapsed = performance.now() - startupCameraLookAt.startedAtMs;
-  return elapsed >= 0 && elapsed <= startupCameraLookAt.maxDurationMs;
-}
+  const clusters = wasmBridge?.getDiagnostics?.({ speciesClusters: true })?.speciesClusters;
+  if (!computeSpeciesClusterWeightedCenter(clusters, schoolCenter)) return;
 
-function updateStartupCameraLookAt(clusterData, deltaTime) {
-  if (!shouldAutoLookAtClusterCenter()) {
-    return;
-  }
-
-  // deltaTime が極端に大きいフレームでは平滑係数が跳ねるので、上限を付ける。
-  const safeDeltaTime = Math.min(Math.max(deltaTime, 0), 0.1);
-  const elapsedMs = Math.max(0, performance.now() - startupCameraLookAt.startedAtMs);
-  const fadeT = startupCameraLookAt.fadeInDurationMs > 0
-    ? Math.min(elapsedMs / startupCameraLookAt.fadeInDurationMs, 1)
-    : 1;
-  const fadeIn = fadeT < 0.5
-    ? 4 * fadeT * fadeT * fadeT
-    : 1 - Math.pow(-2 * fadeT + 2, 3) / 2;
-  const effectiveSmoothingSpeed = startupCameraLookAt.smoothingSpeed * (0.15 + 0.85 * fadeIn);
-  const smoothing = 1.0 - Math.exp(-effectiveSmoothingSpeed * safeDeltaTime);
-
-  const hasTarget = computeSpeciesClusterWeightedCenter(
-    clusterData,
-    startupClusterTargetScratch
-  );
-
-  if (hasTarget) {
-    startupClusterTarget.copy(startupClusterTargetScratch);
-  }
-
-  // まだ有効な cluster が無い場合は、最後のターゲット（初期は原点）へ寄せる。
-  controls.target.lerp(startupClusterTarget, smoothing);
+  const blend = 1 - Math.exp(-schoolCamera.followSpeed * Math.min(Math.max(deltaTime, 0), 0.1));
+  schoolCameraStep.copy(schoolCenter).sub(controls.target).multiplyScalar(blend);
+  controls.target.add(schoolCameraStep);
+  camera.position.add(schoolCameraStep);
+  // 海底より下へは潜らない。
+  camera.position.y = Math.max(camera.position.y, OCEAN_GROUND_LEVEL + 1);
 }
 
 function onWindowResize() {
@@ -3004,12 +2960,9 @@ function animate(frameTimeMs) {
     speciesEnvelopeHudText.value = "";
   }
 
-  // 起動直後だけ、クラスタ中心に注視点を滑らかに合わせる。
-  let startupClusterData = null;
-  if (wasmBridge && shouldAutoLookAtClusterCenter()) {
-    startupClusterData = wasmBridge.getDiagnostics?.({ speciesClusters: true })?.speciesClusters ?? null;
+  if (!paused.value && !browserBenchmark) {
+    followSchool(deltaTime);
   }
-  updateStartupCameraLookAt(startupClusterData, deltaTime);
 
   // クラスター表示も更新頻度を間引く（中心推定の確認用途）
   if (showSpeciesClusters.value && wasmBridge) {
