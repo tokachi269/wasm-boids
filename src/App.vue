@@ -561,9 +561,7 @@ function updateSystemSettings(newValues) {
 
 // 群れの形を切り替える。係数だけを変えるので、泳いでいる群れがそのまま変形する。
 function applySchoolShape(shape) {
-  for (const entry of settings) {
-    if (!entry.isPredator) Object.assign(entry, shape.species);
-  }
+  Object.assign(settings.find((entry) => !entry.isPredator) ?? {}, shape.species);
   Object.assign(systemSettings, shape.tuning);
 }
 
@@ -1158,20 +1156,10 @@ function applyShadowDebugState() {
     instancedMeshLow.castShadow = enabled;
     instancedMeshLow.receiveShadow = enabled;
   }
-  const predatorMeshes =
-    typeof boidInstancing.getPredatorMeshes === "function"
-      ? boidInstancing.getPredatorMeshes()
-      : [];
-  for (const mesh of predatorMeshes) {
-    if (!mesh) {
-      continue;
-    }
-    mesh.traverse?.((child) => {
-      if (child.isMesh) {
-        child.castShadow = enabled;
-        child.receiveShadow = enabled;
-      }
-    });
+  const largeMesh = boidInstancing.getMeshes().large;
+  if (largeMesh) {
+    largeMesh.castShadow = enabled;
+    largeMesh.receiveShadow = enabled;
   }
 }
 
@@ -1564,7 +1552,8 @@ function computeSpeciesClusterWeightedCenter(clusterData, outCenter) {
     const cz = buffer[base + 3];
     const weight = Math.max(0, buffer[base + 5] || 0);
 
-    if (!(weight > 0.0)) {
+    // 主役（最初の種）の群れだけを見る。
+    if (buffer[base] !== 0 || !(weight > 0.0)) {
       continue;
     }
 
@@ -1666,7 +1655,7 @@ const sinCosLutTexture = createSinCosLutTexture(SIN_LUT_SIZE);
 // LOD距離閾値（平方距離）: 近距離はハイポリ、中距離はLOD+アニメ、遠距離はLOD静止
 const LOD_DISTANCE_PRESET = deviceProfile.isMobile
   ? { nearSq: 1.5, midSq: 9 } // モバイルは近距離のみハイLODにして描画負荷を抑える
-  : { nearSq: 4, midSq: 25 }; // PC は従来値
+  : { nearSq: 36, midSq: 625 }; // 起動時の視点からも尾の動きが見える距離
 const LOD_NEAR_DISTANCE_SQ = LOD_DISTANCE_PRESET.nearSq;
 const LOD_MID_DISTANCE_SQ = LOD_DISTANCE_PRESET.midSq;
 const tailAnimation = {
@@ -2153,14 +2142,6 @@ let predatorMaterial = null;
 // 前回の Unit 色分け状態を保持（OFF→ON 検知用）
 let lastShowUnitColors = false;
 
-// 捕食者の総数を計算
-function getPredatorCount() {
-  return settings.reduce(
-    (sum, s) => sum + (s.isPredator && s.count ? s.count : 0),
-    0
-  );
-}
-
 // 全 Boid の総数を取得
 function getTotalBoidCount() {
   return totalBoids.value;
@@ -2253,19 +2234,22 @@ function initInstancedBoids(count) {
     !boidModel ||
     !boidModelLod ||
     !originalMaterial ||
-    !originalMaterialLod
+    !originalMaterialLod ||
+    !predatorModel
   ) {
     console.warn("initInstancedBoids: required assets are not ready");
     return;
   }
 
+  boidInstancing.setSpecies(settings);
   const initialized = boidInstancing.init(scene, {
     count,
     boidModel,
     boidModelLod,
     highMaterial: originalMaterial,
     lowMaterial: originalMaterialLod,
-    predatorModel,
+    largeModel: predatorModel,
+    largeMaterial: predatorMaterial,
   });
 
   if (!initialized) {
@@ -2276,12 +2260,6 @@ function initInstancedBoids(count) {
   const meshes = boidInstancing.getMeshes();
   instancedMeshHigh = meshes.high;
   instancedMeshLow = meshes.low;
-
-  // 捕食者メッシュも最新設定に合わせて生成しておく
-  const predatorCount = getPredatorCount();
-  if (typeof boidInstancing.ensurePredatorMeshes === "function") {
-    boidInstancing.ensurePredatorMeshes(predatorCount);
-  }
 
   applyShadowDebugState();
 
@@ -2382,10 +2360,6 @@ function loadBoidModel(callback) {
     vertexColors: false,
     vertexColor: 0xffffff,
   });
-  patchUnderwaterSunVariationMaterial(
-    predatorMaterial,
-    underwaterSunVariation,
-  );
   loader.load(
     `./models/boidModel.glb`, // モデルのパス
     (gltf) => {
@@ -2432,13 +2406,6 @@ function loadBoidModel(callback) {
     `./models/boidPredetorModel.glb`,
     (gltf) => {
       predatorModel = gltf.scene;
-      predatorModel.traverse((child) => {
-        if (child.isMesh) {
-          child.material = predatorMaterial;
-          child.castShadow = true;
-          child.receiveShadow = true;
-        }
-      });
       notifyReady();
     },
     undefined,
@@ -2893,7 +2860,7 @@ function animate(frameTimeMs) {
     return;
   }
 
-  const { positions, orientations, velocities, stableIds } = browserBenchmark
+  const { positions, orientations, velocities, stableIds, speciesIds } = browserBenchmark
     ? browserBenchmark.measure('wasm_to_js_views', () => getWasmViews(count))
     : livePerformanceMonitor.measureJavascript(() => getWasmViews(count));
   latestBoidPositions = positions;
@@ -2901,16 +2868,15 @@ function animate(frameTimeMs) {
     wasmBridge?.getDiagnostics?.({ firstBoidX: true });
   }
 
-  const predatorCount = getPredatorCount();
   const updateInstancing = () => boidInstancing.update({
       count,
       positions,
       orientations,
       velocities,
       stableIds,
+      speciesIds,
       cameraPosition: camera.position,
       originPosition: controls?.target,
-      predatorCount,
       posRange: DEFAULT_SIMULATION_POS_RANGE,
       preserveLod: paused.value,
       quantizePositions: browserBenchmarkConfig?.quantizePositions ?? false,
@@ -2920,9 +2886,6 @@ function animate(frameTimeMs) {
     : livePerformanceMonitor.measureJavascript(updateInstancing);
   updateBehaviorInspector(positions, stableIds);
 
-  const visibleCount =
-    updateInfo.visibleCount ?? Math.max(0, count - predatorCount);
-
   if (
     showUnitColors.value &&
     instancedMeshHigh.instanceColor &&
@@ -2930,8 +2893,8 @@ function animate(frameTimeMs) {
   ) {
     const diagnostics = wasmBridge?.getDiagnostics?.({ boidCount: count, unitMappings: true, unitDensities: true }) ?? null;
     const unitMappings = diagnostics?.unitMappings ?? null;
-    const highCount = updateInfo?.highCount ?? visibleCount;
-    const lowCount = updateInfo?.lowCount ?? visibleCount;
+    const highCount = updateInfo.highCount;
+    const lowCount = updateInfo.lowCount;
     const highMap = updateInfo?.highInstanceToBoid ?? null;
     const lowMap = updateInfo?.lowInstanceToBoid ?? null;
 
@@ -3007,8 +2970,8 @@ function animate(frameTimeMs) {
     instancedMeshLow.instanceColor
   ) {
     const whiteColor = new THREE.Color(1, 1, 1);
-    const highCount = updateInfo?.highCount ?? visibleCount;
-    const lowCount = updateInfo?.lowCount ?? visibleCount;
+    const highCount = updateInfo.highCount;
+    const lowCount = updateInfo.lowCount;
 
     for (let i = 0; i < highCount; i++) {
       instancedMeshHigh.setColorAt(i, whiteColor);
@@ -3290,17 +3253,7 @@ watch(
       previousSettingsSnapshot = snapshotSettingsList(settings);
     }
 
-    const predators = getPredatorCount();
-    if (typeof boidInstancing.ensurePredatorMeshes === "function") {
-      boidInstancing.ensurePredatorMeshes(predators);
-    }
-    const predatorMeshes =
-      typeof boidInstancing.getPredatorMeshes === "function"
-        ? boidInstancing.getPredatorMeshes()
-        : [];
-    for (const mesh of predatorMeshes) {
-      mesh.visible = false;
-    }
+    boidInstancing.setSpecies(settings);
   },
   { deep: true }
 );

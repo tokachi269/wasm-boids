@@ -50,6 +50,17 @@
         </div>
 
         <div class="setting-row">
+          <label :title="settingHelp.bodyScale">体の大きさ<br />(Body Scale):</label>
+          <input type="range" v-model.number="settings.bodyScale" min="0.3" max="3" step="0.05" :title="settingHelp.bodyScale" />
+          <input class="value-input" type="number" v-model.number="settings.bodyScale" min="0.1" step="0.05" :title="settingHelp.bodyScale" />
+        </div>
+
+        <div class="setting-row">
+          <label :title="settingHelp.bodyTint">体の色<br />(Body Tint):</label>
+          <input type="color" v-model="settings.bodyTint" :title="settingHelp.bodyTint" />
+        </div>
+
+        <div class="setting-row">
           <label :title="settingHelp.cohesion">凝集<br />(Cohesion):</label>
           <input type="range" v-model.number="settings.cohesion" min="0" max="10" step="0.01" :title="settingHelp.cohesion" />
           <span v-if="!editingCohesion" class="editable-value" @click="startEditCohesion" :title="settingHelp.cohesion + '（クリックして編集）'">{{ settings.cohesion }}</span>
@@ -183,6 +194,8 @@ function emitRemove() {
 const settingHelp = {
   species: 'この種族の表示名。',
   count: 'この種族の個体数。増やすほど重くなる。反映にはリセットが必要（要更新）。',
+  bodyScale: '体の大きさの倍率。大きいほど仲間との距離も広がる。',
+  bodyTint: '体の模様に重ねる色。白で元の色になる。',
   cohesion: '仲間の中心へ寄る強さ。大きいほど群れが固まりやすい。',
   cohesionRange: '凝集を効かせる距離。遠くの仲間まで意識すると大きくまとまりやすい。',
   separation: '近づきすぎたときに離れる強さ。大きいほど衝突しにくく、散りやすい。',
