@@ -173,7 +173,7 @@ C++側のシミュレーション状態はWebAssembly memoryを通してJavaScri
 | JavaScript | WASM buffer view、simulation step、描画データの受け渡し |
 | Three.js | InstancedMesh、LOD、camera、post-process |
 
-通常魚は `InstancedMesh` で描画し、距離に応じてLODを切り替えます。水中fog、SSAO、Bloomなどの描画処理はシミュレーション状態を変更しません。
+通常魚は `InstancedMesh` で描画し、距離に応じてLODを切り替えます。水中fog、Bloomなどの描画処理はシミュレーション状態を変更しません。
 
 ## 性能と検証
 

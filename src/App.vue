@@ -219,7 +219,7 @@
                     v-model="debugControls.enableEnhancedPostEffects"
                     :title="debugHelp.enableEnhancedPostEffects"
                   />
-                  高品質エフェクト（SSAO/ブルーム）
+                  高品質エフェクト（ブルーム）
                 </label>
                 <label class="debug-checkbox" :title="debugHelp.enableShadows">
                   <input type="checkbox" v-model="debugControls.enableShadows" :title="debugHelp.enableShadows" />
@@ -501,7 +501,7 @@ const tuningHelp = {
 // デバッグ表示/負荷設定の説明（ユーザ目線）。
 const debugHelp = {
   enableFogPipeline: '軽量な水中の色吸収と散乱を有効にします。',
-  enableEnhancedPostEffects: 'SSAOとブルームをまとめて有効にします。スマホや重い環境ではOFFを推奨。',
+  enableEnhancedPostEffects: '明るい部分をにじませるブルームを有効にします。スマホや重い環境ではOFFを推奨。',
   enableShadows: '影描画を有効にします。見た目は良くなりますが負荷が上がりやすいです。',
   enableTailAnimation: '尾びれのアニメーションを有効にします。負荷が気になるなら OFF。',
   showPerformanceHud: 'FPS/FrameはRAF間隔、SIMはWASM更新、JSはview準備+instance packing、CPUはanimate開始〜描画submit、GPUはtimer queryです。CPUとGPUは並行するため合計値ではありません。',

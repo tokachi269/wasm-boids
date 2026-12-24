@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
@@ -29,7 +28,7 @@ export class FogPipeline {
     this.camera = null;
 
     // ポストプロセスはフル解像度だと GPU のフラグメント負荷が支配的になりやすい。
-    // 見た目（Fog/SSAO/Bloom）を維持しつつ負荷を落とすため、内部レンダーターゲットを縮小して回す。
+    // 見た目（Fog/Bloom）を維持しつつ負荷を落とすため、内部レンダーターゲットを縮小して回す。
     this.internalScale = Number(options.internalScale) || 0.75;
   }
 
@@ -78,15 +77,6 @@ export class FogPipeline {
     const renderPass = new RenderPass(scene, camera);
     this.composer.addPass(renderPass);
 
-    if (this.enableEnhancedEffects) {
-      // SSAO と Bloom は追加レンダーターゲットを使うため、低負荷モードではまとめて外す。
-      const ssaoPass = new SSAOPass(scene, camera, scaledWidth, scaledHeight);
-      ssaoPass.kernelRadius = 5;
-      ssaoPass.minDistance = 0.01;
-      ssaoPass.maxDistance = 0.3;
-      this.composer.addPass(ssaoPass);
-    }
-
     const shader = createHeightFogShader(this.config);
     this.heightFogPass = new ShaderPass(shader);
     // 深度テクスチャを毎フレーム差し替え、霧の密度を距離で制御
@@ -118,6 +108,7 @@ export class FogPipeline {
     this.composer.addPass(this.heightFogPass);
 
     if (this.enableEnhancedEffects) {
+      // 追加レンダーターゲットを使うため、低負荷モードでは外す。
       // Bloom は水中媒質を通過した後の高輝度成分へ掛ける。
       const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(scaledWidth, scaledHeight),
