@@ -810,10 +810,12 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
         response.predatorInfluenceRetention;
     glm::vec3 orientationForward =
         safeNormalizeOr(newDir, glm::vec3(0.0f, 0.0f, 1.0f));
-    glm::vec3 orientationUp(0.0f, 1.0f, 0.0f);
-    if (fabsf(glm::dot(orientationForward, orientationUp)) > 0.99f) {
-      orientationUp = glm::vec3(1.0f, 0.0f, 0.0f);
-    }
+    // 背中の向きは前の姿勢を引き継ぎ、少しずつ上へ起こす。真上や真下を向く魚では
+    // 起こす力が自然に消えるので、体が急に回らない。
+    constexpr float kRightingRate = 0.8f; // 背中を上へ戻す速さ (1/sim sec)
+    glm::vec3 orientationUp =
+        unit->buf->orientations[gIdx] * glm::vec3(0.0f, 1.0f, 0.0f) +
+        glm::vec3(0.0f, kRightingRate * dt, 0.0f);
     glm::vec3 orientationRight =
         safeNormalizeOr(glm::cross(orientationUp, orientationForward),
                         glm::vec3(1.0f, 0.0f, 0.0f));
