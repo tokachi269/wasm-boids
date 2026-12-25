@@ -5,7 +5,7 @@ const STORAGE_KEY = 'boids_settings';
 // - 重大な挙動変更（パラメータの意味変更/追加/削除）が入った場合に +1 する。
 // - メジャーが一致しない（または未保存=旧ユーザ）場合は、localStorage の設定を使わず
 //   デフォルト設定で上書きし、再アクセス時の「変な動き」を防ぐ。
-const SETTINGS_SCHEMA_MAJOR_VERSION = 7;
+const SETTINGS_SCHEMA_MAJOR_VERSION = 8;
 const STORAGE_VERSION_KEY = 'boids_settings_schema_major';
 const DEFAULT_SPECIES_FALLBACK = {
   species: 'Species',
@@ -21,8 +21,9 @@ const DEFAULT_SPECIES_FALLBACK = {
   // maxTurnAngle は旋回角速度の上限。
   maxTurnAngle: 0.35,
   maxNeighbors: 4,
+  torqueStrength: 3,
   horizontalTorque: 0.03,
-  lambda: 0.4,
+  lambda: 1,
   tau: 0.8,
   velocityEpsilon: 0.0001,
   predatorAlertRadius: 1,
@@ -374,6 +375,7 @@ function sanitizeSpeciesEntry(entry = {}, fallback = DEFAULT_SPECIES_FALLBACK) {
   result.minSpeed = Math.max(0, toFinite(merged.minSpeed, base.minSpeed ?? 0));
   // maxTurnAngle は旋回角速度の上限。
   result.maxTurnAngle = Math.max(0, toFinite(merged.maxTurnAngle, base.maxTurnAngle ?? 0));
+  result.torqueStrength = Math.max(0, toFinite(merged.torqueStrength, base.torqueStrength ?? 3));
   result.horizontalTorque = toFinite(merged.horizontalTorque, base.horizontalTorque ?? 0);
   result.lambda = toFinite(merged.lambda, base.lambda ?? 0);
   result.tau = toFinite(merged.tau, base.tau ?? 0);

@@ -1482,6 +1482,7 @@ void BoidSimulation::setFlockSize(int newSize, float posRange, float velRange) {
     buf.velocities.resize(newSize);
     buf.velocitiesWrite.resize(newSize);
     buf.accelerations.resize(newSize);
+    buf.angularVelocities.resize(newSize);
     buf.obstacleAvoidanceTangents.resize(newSize);
     buf.obstacleAvoidanceIds.resize(newSize, -1);
     buf.ids.resize(newSize);
@@ -1513,6 +1514,7 @@ void BoidSimulation::setFlockSize(int newSize, float posRange, float velRange) {
       buf.velocities.push_back(vel);
       buf.velocitiesWrite.push_back(vel);
       buf.accelerations.push_back(glm::vec3(0.0f));
+      buf.angularVelocities.push_back(glm::vec3(0.0f));
       buf.obstacleAvoidanceTangents.push_back(glm::vec3(0.0f));
       buf.obstacleAvoidanceIds.push_back(-1);
       buf.ids.push_back(i);
@@ -1692,6 +1694,7 @@ bool BoidSimulation::validateReorderedState(const SoABuffers &before) const {
       !samePermuted(before.obstacleAvoidanceIds, buf.obstacleAvoidanceIds) ||
       !samePermuted(before.orientations, buf.orientations) ||
       !samePermuted(before.predatorInfluences, buf.predatorInfluences) ||
+      !samePermuted(before.angularVelocities, buf.angularVelocities) ||
       !samePermuted(before.ids, buf.ids) ||
       !samePermuted(before.stresses, buf.stresses) ||
       !samePermuted(before.speciesIds, buf.speciesIds) ||
@@ -1840,6 +1843,7 @@ bool BoidSimulation::reorderStorageByLeafOrder() {
           reorderScratch_.obstacleAvoidanceTangents);
   permute(buf.obstacleAvoidanceIds, reorderScratch_.obstacleAvoidanceIds);
   permute(buf.predatorInfluences, reorderScratch_.predatorInfluences);
+  permute(buf.angularVelocities, reorderScratch_.angularVelocities);
   permute(buf.ids, reorderScratch_.ids);
   permute(buf.stresses, reorderScratch_.stresses);
   permute(buf.speciesIds, reorderScratch_.speciesIds);

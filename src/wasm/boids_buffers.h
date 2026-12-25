@@ -29,6 +29,7 @@ struct SoABuffers {
   std::vector<glm::vec3, A16<glm::vec3>> velocities;
   std::vector<glm::vec3, A16<glm::vec3>> velocitiesWrite;
   std::vector<glm::vec3, A16<glm::vec3>> accelerations;
+  std::vector<glm::vec3, A16<glm::vec3>> angularVelocities; // 旋回の軸と速さ (rad/sim sec)
   std::vector<glm::quat, A16<glm::quat>> orientations;
   std::vector<glm::quat, A16<glm::quat>> orientationsWrite;
   std::vector<glm::vec3, A16<glm::vec3>> predatorInfluences;
@@ -64,6 +65,7 @@ struct SoABuffers {
     velocities.reserve(n);
     velocitiesWrite.reserve(n);
     accelerations.reserve(n);
+    angularVelocities.reserve(n);
     ids.reserve(n);
     stresses.reserve(n);
     speciesIds.reserve(n);
@@ -93,6 +95,7 @@ struct SoABuffers {
     orientations.resize(n, glm::quat(1, 0, 0, 0));
     orientationsWrite.resize(n, glm::quat(1, 0, 0, 0));
     accelerations.resize(n);
+    angularVelocities.assign(n, glm::vec3(0.0f));
     ids.resize(n);
     stresses.resize(n);
     speciesIds.resize(n);

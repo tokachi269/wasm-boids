@@ -19,6 +19,8 @@ struct SpeciesParams {
   float lambda = 0.4f; // 巡航速度へ戻る速さ (1/sim sec)
   float tau = 0.2f;
   float horizontalTorque = 0.005f;
+  // 旋回の慣性。目標の角速度へ近づく速さ (1/sim sec)。小さいほど向きの変化が尾を引く。
+  float torqueStrength = 3.0f;
   float velocityEpsilon = 0.0001f;
   float fieldOfViewDeg = 300.0f; // 後方の死角だけを除く
   float bodyHeadLength = -0.15f; // 先端までの距離（正負は魚のローカル前方基準）

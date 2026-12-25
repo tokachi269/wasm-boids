@@ -634,7 +634,7 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
                                  : glm::vec3(0.0f, 0.0f, 1.0f);
     const glm::vec3 desiredDir = safeNormalizeOr(oldDir + acceleration, oldDir);
 
-    // 目標速度。平常時は個体差と緩急を持ち、脅威で一気に上がる。
+    // 目標速度。平常時は個体差と仲間との位置関係で変わり、脅威で一気に上がる。
     float targetSpeed = params.maxSpeed;
     float speedLimit = params.maxSpeed;
     float speedRate = params.lambda;
@@ -645,12 +645,11 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
         targetSpeed *= 0.85f;
       }
     } else {
-      const float phase = individual * kTwoPi + framePhaseBase * 0.02f *
-                                                   (0.7f + 0.6f * individual);
+      // 先にいる仲間を追うときは速め、近づきすぎたら緩める。
       const float along =
-          glm::clamp(glm::dot(acceleration, oldDir) * 0.06f, -0.4f, 0.4f);
+          glm::clamp(glm::dot(acceleration, oldDir) * 0.6f, -0.6f, 0.6f);
       const float calmSpeed = params.maxSpeed * (0.75f + 0.3f * individual) *
-                              (1.0f + 0.18f * std::sin(phase) + along);
+                              (1.0f + along);
       speedLimit = params.maxSpeed * glm::max(tuning.escapeSpeedScale, 1.0f);
       targetSpeed = glm::mix(calmSpeed, speedLimit, threat);
       if (targetSpeed > oldSpeed) {
@@ -663,8 +662,11 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
       simulation.recordBehaviorDesiredMotion(gIdx, desiredDir, targetSpeed);
     }
 
+    // 角速度を状態として持ち、目標の角速度へ torqueStrength の速さで近づける。
     // maxTurnAngle は角速度の上限。驚いた瞬間だけ C-start のように鋭く曲がる。
-    glm::vec3 newDir = oldDir;
+    glm::vec3 &spin = unit->buf->angularVelocities[gIdx];
+    glm::vec3 targetSpin(0.0f);
+    const float spinLimit = params.maxTurnAngle * (1.0f + 4.0f * threat);
     glm::vec3 turnAxis = glm::cross(oldDir, desiredDir);
     const float turnAxisLength = glm::length(turnAxis);
     const float angle = std::atan2(turnAxisLength, glm::dot(oldDir, desiredDir));
@@ -672,14 +674,24 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
       turnAxis = turnAxisLength > 1e-4f ? turnAxis / turnAxisLength
                                 : buildFallbackTurnAxis(oldDir);
       constexpr float kTurnResponse = 3.0f; // 目標方向へ寄せる速さ (1/sec)
-      const float eased =
-          angle * blendForRate(kTurnResponse * (1.0f + 3.0f * threat), dt);
-      const float limit = params.maxTurnAngle * (1.0f + 4.0f * threat) * dt;
-      if (eased > limit && simulation.isBehaviorInspectorTarget(gIdx)) {
+      const float wanted = angle * kTurnResponse * (1.0f + 3.0f * threat);
+      if (wanted > spinLimit && simulation.isBehaviorInspectorTarget(gIdx)) {
         simulation.recordBehaviorTurnLimited(gIdx);
       }
+      targetSpin = turnAxis * glm::min(wanted, spinLimit);
+    }
+    const float torque = params.torqueStrength * (1.0f + 3.0f * threat);
+    spin += (targetSpin - spin) * blendForRate(torque, dt);
+    spin -= oldDir * glm::dot(spin, oldDir); // 体軸まわりの回転は向きを変えない
+    float turnSpeed = glm::length(spin);
+    if (turnSpeed > spinLimit) {
+      spin *= spinLimit / turnSpeed;
+      turnSpeed = spinLimit;
+    }
+    glm::vec3 newDir = oldDir;
+    if (turnSpeed > 1e-6f) {
       newDir = safeNormalizeOr(
-          approxRotate(oldDir, turnAxis, glm::min(eased, limit)), oldDir);
+          approxRotate(oldDir, spin / turnSpeed, turnSpeed * dt), oldDir);
     }
 
     // -----------------------------------------------

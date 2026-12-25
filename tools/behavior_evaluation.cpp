@@ -145,6 +145,7 @@ std::map<std::string, Setter> speciesSetters(SpeciesParams &p) {
       {"cohesionRange", [&](float v) { p.cohesionRange = v; }},
       {"maxNeighbors", [&](float v) { p.maxNeighbors = static_cast<int>(v); }},
       {"lambda", [&](float v) { p.lambda = v; }},
+      {"torqueStrength", [&](float v) { p.torqueStrength = v; }},
       {"tau", [&](float v) { p.tau = v; }},
       {"horizontalTorque", [&](float v) { p.horizontalTorque = v; }},
       {"predatorAlertRadius", [&](float v) { p.predatorAlertRadius = v; }},

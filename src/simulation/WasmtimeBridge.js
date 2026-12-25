@@ -921,6 +921,7 @@ function buildSpeciesParams(wasm, settings) {
       maxNeighbors: Math.max(0, Math.floor(toNumber(raw.maxNeighbors, 0))),
       lambda: toNumber(raw.lambda, 0),
       tau: toNumber(raw.tau, 0),
+      torqueStrength: Math.max(0, toNumber(raw.torqueStrength, 3)),
       horizontalTorque: toNumber(raw.horizontalTorque, 0),
       velocityEpsilon: toNumber(raw.velocityEpsilon, 0.0001),
       ...bodyLengths(raw),

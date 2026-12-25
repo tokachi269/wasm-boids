@@ -137,6 +137,13 @@
         </div>
 
         <div class="setting-row">
+          <label :title="settingHelp.torqueStrength">回転トルク<br />(Turn Torque):</label>
+          <input type="range" v-model.number="settings.torqueStrength" min="0.5" max="10" step="0.1" :title="settingHelp.torqueStrength" />
+          <span v-if="!editingTorqueStrength" class="editable-value" @click="startEditTorqueStrength" :title="settingHelp.torqueStrength + '（クリックして編集）'">{{ settings.torqueStrength }}</span>
+          <input v-else ref="torqueStrengthInput" class="value-input" type="number" v-model.number="settings.torqueStrength" min="0.1" max="30" step="0.1" @blur="stopEditTorqueStrength" @keyup.enter="stopEditTorqueStrength" :title="settingHelp.torqueStrength" />
+        </div>
+
+        <div class="setting-row">
           <label :title="settingHelp.horizontalTorque">水平化トルク<br />(Horizontal Torque):</label>
           <input type="range" v-model.number="settings.horizontalTorque" min="0.0" max="0.05" step="0.001" :title="settingHelp.horizontalTorque" />
           <span v-if="!editingHorizontalTorque" class="editable-value" @click="startEditHorizontalTorque" :title="settingHelp.horizontalTorque + '（クリックして編集）'">{{ settings.horizontalTorque }}</span>
@@ -207,6 +214,7 @@ const settingHelp = {
   maxSpeed: '平常時に泳ぐ速さの目安。逃避時はこの値に「逃避速度倍率」を掛けた速さまで上がる。',
   maxTurnAngle: '平常時に曲がる速さの上限。泳ぐ速さには影響されない。驚いたときは自動で最大5倍まで上がる。',
   maxNeighbors: '近傍として見る最大数。小さいと局所的、大きいと全体的な動きになる。',
+  torqueStrength: '向きの変わり始めと止まりの速さ。小さいほど旋回が尾を引き、大きいほど即座に曲がる。',
   horizontalTorque: '上下方向の傾きを水平へ戻す強さ。',
   lambda: '巡航速度へ戻る速さ。小さいほど驚いたあとの勢いが長く残る。',
   tau: '過去の状態をどれくらい残すか（記憶時間）。大きいほど反応が遅れて滑らかになる。',
@@ -311,6 +319,11 @@ const editingMaxNeighbors = ref(false);
 const maxNeighborsInput = ref(null);
 function startEditMaxNeighbors() { startEditNumber(editingMaxNeighbors, maxNeighborsInput); }
 function stopEditMaxNeighbors() { stopEditNumber(editingMaxNeighbors); }
+
+const editingTorqueStrength = ref(false);
+const torqueStrengthInput = ref(null);
+function startEditTorqueStrength() { startEditNumber(editingTorqueStrength, torqueStrengthInput); }
+function stopEditTorqueStrength() { stopEditNumber(editingTorqueStrength); }
 
 const editingHorizontalTorque = ref(false);
 const horizontalTorqueInput = ref(null);

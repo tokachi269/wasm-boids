@@ -29,8 +29,9 @@ const SIDE_SCHOOL = {
   alignmentRange: 1,
   maxTurnAngle: 0.35,
   maxNeighbors: 4,
+  torqueStrength: 3,
   horizontalTorque: 0.026,
-  lambda: 0.4,
+  lambda: 1,
   tau: 0.4,
   predatorAlertRadius: 2,
   schoolCohesion: 6,
@@ -53,8 +54,9 @@ export const DEFAULT_SPECIES = [
     maxSpeed: 0.35, // 最大速度
     maxTurnAngle: 0.35, // 旋回角速度の上限（速さに依存しない）
     maxNeighbors: 4, // 最大近傍数
+    torqueStrength: 3, // 回転トルク。小さいほど旋回が尾を引く
     horizontalTorque: 0.026, // 水平化トルク
-    lambda: 0.4, // 巡航速度へ戻る速さ
+    lambda: 1, // 巡航速度へ戻る速さ
     tau: 0.4, // 記憶時間
     predatorAlertRadius: 2.0, // 捕食者を察知して逃避を始める距離
     schoolCohesion: 2, // 群れの端にいる魚が内側へ向く強さ
@@ -116,6 +118,7 @@ export const DEFAULT_SPECIES = [
     maxNeighbors: 0,
     lambda: 0.6,
     tau: 1.0, // 捕食者は常に追いかける
+    torqueStrength: 6,
     horizontalTorque: 0.01,
     schoolCohesion: 0,
     isPredator: true, // 捕食者フラグ
