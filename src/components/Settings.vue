@@ -90,7 +90,7 @@
 
         <div class="setting-row">
           <label :title="settingHelp.separationRange">分離範囲<br />(Separation Range):</label>
-          <input type="range" v-model.number="settings.separationRange" min="0.1" max="1" step="0.01" :title="settingHelp.separationRange" />
+          <input type="range" v-model.number="settings.separationRange" min="0.1" max="3" step="0.01" :title="settingHelp.separationRange" />
           <span v-if="!editingSeparationRange" class="editable-value" @click="startEditSeparationRange" :title="settingHelp.separationRange + '（クリックして編集）'">{{ settings.separationRange }}</span>
           <input v-else ref="separationRangeInput" class="value-input" type="number" v-model.number="settings.separationRange" min="0.1" max="10" step="0.1" @blur="stopEditSeparationRange" @keyup.enter="stopEditSeparationRange" :title="settingHelp.separationRange" />
         </div>
