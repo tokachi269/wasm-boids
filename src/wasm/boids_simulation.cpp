@@ -1407,31 +1407,6 @@ void BoidSimulation::initializeBoids(
   std::fill(buf.positionsWrite.begin(), buf.positionsWrite.end(), glm::vec3(0.0f));
   std::fill(buf.orientationsWrite.begin(), buf.orientationsWrite.end(), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
 
-  // 最初から大きさの違う群れに分け、離れた場所で別々に泳ぎ始める。
-  struct StartSchool {
-    glm::vec3 center;
-    float scale; // 初期範囲に対する大きさ
-  };
-  const auto startSchoolOf = [](const SpeciesParams &species,
-                                std::size_t speciesId, int index,
-                                float range) -> StartSchool {
-    constexpr int kMinCountToSplit = 200;
-    if (species.isPredator || species.count < kMinCountToSplit) {
-      return {glm::vec3(0.0f), 1.0f};
-    }
-    const float share = (index + 0.5f) / static_cast<float>(species.count);
-    const int school = share < 0.6f ? 0 : share < 0.87f ? 1 : 2;
-    constexpr float kScales[] = {0.85f, 0.65f, 0.5f};   // 匹数の立方根に比例
-    constexpr float kDistances[] = {2.8f, 3.6f, 3.8f}; // 初期範囲に対する距離
-    // 黄金角で散らす。初期カメラの正面 (+x, +z) には置かない。
-    const float angle =
-        2.4f * static_cast<float>(speciesId * 3 + school) - 2.07f;
-    return {glm::vec3(std::cos(angle), 0.0f, std::sin(angle)) *
-                (range * (speciesId == 0 && school == 0 ? 0.4f
-                                                        : kDistances[school])),
-            kScales[school]};
-  };
-
   // 各種族の個体を生成
   int offset = 0;
   randomEngine_.seed(randomSeed_);
@@ -1451,8 +1426,7 @@ void BoidSimulation::initializeBoids(
     const int speciesBegin = offset;
 
     for (int i = 0; i < species.count; ++i) {
-      const StartSchool school = startSchoolOf(species, speciesId, i, posRange);
-      buf.positions[offset] = school.center + school.scale *
+      buf.positions[offset] =
         glm::vec3(posDist(randomEngine_), posDist(randomEngine_), posDist(randomEngine_));
       const glm::vec3 v =
         glm::vec3(velDist(randomEngine_), velDist(randomEngine_), velDist(randomEngine_));
