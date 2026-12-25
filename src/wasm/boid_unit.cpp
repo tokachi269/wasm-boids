@@ -357,7 +357,8 @@ struct SchoolMassCell {
 };
 // 葉ごとに走査するので、ある種から見た仲間と避ける相手をあらかじめ分けておく。
 struct VisibleSchoolMass {
-  std::vector<SchoolMassCell> own; // x 順。見える範囲だけを走査する
+  // どちらも x 順。見える範囲だけを走査する
+  std::vector<SchoolMassCell> own;
   std::vector<SchoolMassCell> avoided;
 };
 static std::vector<VisibleSchoolMass> visibleSchoolMass; // 添字は種
@@ -389,6 +390,10 @@ collectSchoolMass(const std::vector<SpatialGroup> &groups,
     mass.center += (group.center - mass.center) * (count / mass.weight);
   }
 
+  std::sort(schoolMassCells.begin(), schoolMassCells.end(),
+            [](const SchoolMassCell &a, const SchoolMassCell &b) {
+              return a.center.x < b.center.x;
+            });
   visibleSchoolMass.resize(speciesParams.size());
   for (std::size_t sid = 0; sid < visibleSchoolMass.size(); ++sid) {
     VisibleSchoolMass &visible = visibleSchoolMass[sid];
@@ -403,10 +408,6 @@ collectSchoolMass(const std::vector<SpatialGroup> &groups,
         visible.avoided.push_back(mass);
       }
     }
-    std::sort(visible.own.begin(), visible.own.end(),
-              [](const SchoolMassCell &a, const SchoolMassCell &b) {
-                return a.center.x < b.center.x;
-              });
   }
 }
 
@@ -419,24 +420,36 @@ static bool isHuntable(const SpeciesParams &params) {
 struct Companions {
   glm::vec3 homing;    // はぐれた魚が、遠くに見える仲間へ戻る向き (長さ 0〜1)
   glm::vec3 center;    // 見えている仲間の重心
+  float longing;       // もっと仲間のいる所へ寄りたい度合い (0=十分な数がいる)
   float oneSided;      // 仲間が片側に偏って見える度合い (0=囲まれている、1=群れの端)
   glm::vec3 avoidance; // 別の種のまとまりから離れる向き (長さ 0〜1)
 };
 
+// x が中心から range 以内にあるまとまりだけを渡す。
+template <typename Visit>
+static void visitNear(const std::vector<SchoolMassCell> &cells, float centerX,
+                      float range, const Visit &visit) {
+  auto cell = std::lower_bound(
+      cells.begin(), cells.end(), centerX - range,
+      [](const SchoolMassCell &mass, float x) { return mass.center.x < x; });
+  for (; cell != cells.end() && cell->center.x < centerX + range; ++cell) {
+    visit(*cell);
+  }
+}
+
 static Companions lookAround(const SpatialGroup &group, float nearRange,
-                             float sightRange) {
+                             float sightRange, float schoolSize) {
   constexpr float kOtherSpeciesRange = 2.5f;
-  constexpr float kFewCompanions = 30.0f;
+  const float enough = glm::max(schoolSize, 1.0f);
+  const float fewCompanions = glm::min(30.0f, 0.5f * enough);
   const VisibleSchoolMass &visible = visibleSchoolMass[group.speciesId];
   glm::vec3 avoidance(0.0f);
-  for (const SchoolMassCell &mass : visible.avoided) {
-    // 大半は遠いので、1軸の差だけで先に外す。
-    const float offsetX = mass.center.x - group.center.x;
-    if (offsetX * offsetX >= kOtherSpeciesRange * kOtherSpeciesRange) continue;
+  visitNear(visible.avoided, group.center.x, kOtherSpeciesRange,
+            [&](const SchoolMassCell &mass) {
     const float distanceSq = glm::distance2(mass.center, group.center);
     if (distanceSq >= kOtherSpeciesRange * kOtherSpeciesRange ||
         distanceSq < 1e-6f) {
-      continue;
+      return;
     }
     // 少ない側ほど大きく譲る。
     const float distance = glm::sqrt(distanceSq);
@@ -444,7 +457,7 @@ static Companions lookAround(const SpatialGroup &group, float nearRange,
         mass.weight / (mass.weight + static_cast<float>(group.count));
     avoidance += (group.center - mass.center) / distance *
                  (yielding * (1.0f - distance / kOtherSpeciesRange));
-  }
+  });
   const float avoidanceLength = glm::length(avoidance);
   if (avoidanceLength > 1.0f) avoidance /= avoidanceLength;
 
@@ -455,33 +468,33 @@ static Companions lookAround(const SpatialGroup &group, float nearRange,
   const auto lookWithin = [&](float range) {
     direction = offsets = glm::vec3(0.0f);
     weightSum = seenWeight = 0.0f;
-    auto mass = std::lower_bound(
-        visible.own.begin(), visible.own.end(), group.center.x - range,
-        [](const SchoolMassCell &cell, float x) { return cell.center.x < x; });
-    for (; mass != visible.own.end() && mass->center.x < group.center.x + range;
-         ++mass) {
-      const glm::vec3 offset = mass->center - group.center;
+    visitNear(visible.own, group.center.x, range, [&](const SchoolMassCell &mass) {
+      const glm::vec3 offset = mass.center - group.center;
       const float distanceSq = glm::length2(offset);
-      if (distanceSq >= range * range) continue;
+      if (distanceSq >= range * range) return;
       const float distance = glm::sqrt(distanceSq);
       // 範囲の端で急に見え隠れしないようにする。
       const float weight =
-          mass->weight * (1.0f - glm::smoothstep(0.8f * range, range, distance));
-      seenWeight += mass->weight;
+          mass.weight * (1.0f - glm::smoothstep(0.8f * range, range, distance));
+      seenWeight += mass.weight;
       weightSum += weight;
       offsets += offset * weight;
       // 自分のいる格子は向きを持たない。
       direction += offset * (weight / glm::max(distance, 0.5f));
-    }
+    });
   };
   lookWithin(nearRange);
+  const float longing =
+      1.0f - glm::smoothstep(0.5f * enough, enough, seenWeight);
   // はぐれて仲間がほとんど見えない魚だけ、遠くまで探す。
-  const bool lost = seenWeight < kFewCompanions;
+  const bool lost = seenWeight < fewCompanions;
   if (lost && sightRange > nearRange) lookWithin(sightRange);
-  if (weightSum <= 1e-6f) return {glm::vec3(0.0f), group.center, 0.0f, avoidance};
+  if (weightSum <= 1e-6f) {
+    return {glm::vec3(0.0f), group.center, longing, 0.0f, avoidance};
+  }
   direction /= weightSum;
   return {lost ? direction : glm::vec3(0.0f), group.center + offsets / weightSum,
-          glm::length(direction), avoidance};
+          longing, glm::length(direction), avoidance};
 }
 
 static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
@@ -1505,7 +1518,7 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
   const float leafTau = leafParams.tau;
   const SimulationTuningParams &tuning = gSimulationTuning;
   const Companions companions = lookAround(
-      group, leafCohesionRange, tuning.schoolSightRange);
+      group, leafCohesionRange, tuning.schoolSightRange, leafParams.schoolSize);
   const glm::vec3 seenSchoolCenter = companions.center;
   // 遊泳域の端では、個体ごとではなく見えている仲間のまとまりごとに向きを変える。
   glm::vec3 boundarySteer(0.0f);
@@ -1587,7 +1600,8 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
       const float dense = glm::max(
           kDensePull, kEdgePull * glm::smoothstep(0.15f, 0.5f, companions.oneSided));
       const float sparse = 1.0f - glm::smoothstep(0.25f, 0.75f, fullness);
-      return homing + schoolPull * glm::mix(dense, 1.0f, sparse);
+      return homing +
+             schoolPull * (companions.longing * glm::mix(dense, 1.0f, sparse));
     };
     buf->accelerations[gIdx] += schoolSteer;
     // 近接回避は距離ベースの軽量反発で扱う。

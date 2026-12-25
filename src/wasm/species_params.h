@@ -28,5 +28,7 @@ struct SpeciesParams {
   float bodyRadius = 0.035f;    // 直径0.07mの半径
   float predatorAlertRadius = 1.0f; // 捕食者を察知して逃避を始める距離（種ごとに設定可能）
   float schoolCohesion = 0.0f; // 群れの端にいる魚が内側へ向く強さ
+  // 周りにこの数の仲間が見えれば、それ以上は集まろうとしない。小さいほど小さな群れに分かれる。
+  float schoolSize = 100000.0f;
   bool isPredator = false; // この種が捕食者かどうか
 };
