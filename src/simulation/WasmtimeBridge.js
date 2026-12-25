@@ -929,6 +929,7 @@ function buildSpeciesParams(wasm, settings) {
       isPredator: Boolean(raw.isPredator),
       schoolCohesion: Math.max(0, toNumber(raw.schoolCohesion, 0)),
       schoolSize: Math.max(1, toNumber(raw.schoolSize, 1)),
+      wander: Math.max(0, toNumber(raw.wander, 0)),
     });
   });
 

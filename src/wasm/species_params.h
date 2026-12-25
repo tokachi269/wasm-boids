@@ -30,5 +30,7 @@ struct SpeciesParams {
   float schoolCohesion = 0.0f; // 群れの端にいる魚が内側へ向く強さ
   // 周りにこの数の仲間が見えれば、それ以上は集まろうとしない。小さいほど小さな群れに分かれる。
   float schoolSize = 100000.0f;
+  // 自分から向きを変えるゆらぎの大きさ。旋回角速度の標準偏差 (rad/sim sec)。
+  float wander = 0.0f;
   bool isPredator = false; // この種が捕食者かどうか
 };

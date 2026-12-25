@@ -151,6 +151,7 @@ std::map<std::string, Setter> speciesSetters(SpeciesParams &p) {
       {"predatorAlertRadius", [&](float v) { p.predatorAlertRadius = v; }},
       {"schoolCohesion", [&](float v) { p.schoolCohesion = v; }},
       {"schoolSize", [&](float v) { p.schoolSize = v; }},
+      {"wander", [&](float v) { p.wander = v; }},
       {"bodyHeadLength", [&](float v) { p.bodyHeadLength = v; }},
       {"bodyTailLength", [&](float v) { p.bodyTailLength = v; }},
       {"bodyRadius", [&](float v) { p.bodyRadius = v; }},

@@ -33,7 +33,7 @@ const SIDE_SCHOOL = {
   cohesion: 0.5,
   cohesionRange: 4,
   separation: 2,
-  alignment: 12,
+  alignment: 0.7, // 強すぎると全員が平行にそろい、群れがまっすぐ進むだけになる
   alignmentRange: 1,
   maxTurnAngle: 0.35,
   maxNeighbors: 4,
@@ -43,6 +43,7 @@ const SIDE_SCHOOL = {
   tau: 0.4,
   predatorAlertRadius: 2,
   schoolCohesion: 6,
+  wander: 0.1,
   isPredator: false,
   bodyTint: "#ffffff",
 };
@@ -68,6 +69,7 @@ export const DEFAULT_SPECIES = [
     predatorAlertRadius: 2.0, // 捕食者を察知して逃避を始める距離
     schoolCohesion: 2, // 群れの端にいる魚が内側へ向く強さ
     schoolSize: 100000, // 周りにこの数の仲間が見えれば、それ以上は集まろうとしない
+    wander: 0, // 自分から向きを変えるゆらぎの大きさ
     isPredator: false,
     speciesId: 0,
     model: "sardine",
@@ -114,10 +116,11 @@ export const DEFAULT_SPECIES = [
     separationRange: 1.4,
     maxSpeed: 0.22,
     schoolSize: 30,
-    alignment: 6,
+    alignment: 0.3,
     speciesId: 4,
     model: "isaki",
     bodyScale: 1.6,
+    wander: 0.13,
   },
   {
     ...SIDE_SCHOOL,
@@ -140,12 +143,13 @@ export const DEFAULT_SPECIES = [
     separationRange: 1.2,
     maxSpeed: 0.2,
     schoolSize: 1,
-    alignment: 1, // 群れずに、ほぼ単独で泳ぐ
+    alignment: 0.2, // 群れずに、ほぼ単独で泳ぐ
     maxTurnAngle: 0.25,
     predatorAlertRadius: 0,
     speciesId: 6,
     model: "madai",
     bodyScale: 2.1,
+    wander: 0.14,
   },
   {
     ...SIDE_SCHOOL,
@@ -155,7 +159,7 @@ export const DEFAULT_SPECIES = [
     maxSpeed: 0.5,
     schoolSize: 6,
     cohesionRange: 5,
-    alignment: 6,
+    alignment: 0.4,
     alignmentRange: 3,
     maxTurnAngle: 0.2,
     predatorAlertRadius: 0,
@@ -184,6 +188,7 @@ export const DEFAULT_SPECIES = [
     horizontalTorque: 0.01,
     schoolCohesion: 0,
     schoolSize: 1,
+    wander: 0,
     isPredator: true, // 捕食者フラグ
     speciesId: 8,
     model: "buri",

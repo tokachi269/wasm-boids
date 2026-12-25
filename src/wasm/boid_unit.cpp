@@ -116,6 +116,19 @@ inline float fastHash01(uint32_t x) {
   return float(x & 0x00ffffffu) * (1.0f / 16777215.0f);
 }
 
+// 個体ごとに独立で、時間とともになめらかに変わるゆらぎ。平均0、標準偏差はおよそ1。
+// 曲がり具合のゆらぎが魚の軌跡をよく表す (Gautrais et al. 2009, 10.1007/s00285-008-0198-7)。
+inline float swimNoise(uint32_t stableId, uint32_t channel, float time) {
+  const uint32_t key = stableId * 2654435761u + channel * 974711u;
+  const float shifted = time + fastHash01(key);
+  const float step = std::floor(shifted);
+  const float t = shifted - step;
+  const uint32_t index = static_cast<uint32_t>(step);
+  const float from = fastHash01(key ^ (index * 747796405u));
+  const float to = fastHash01(key ^ ((index + 1u) * 747796405u));
+  return (glm::mix(from, to, t * t * (3.0f - 2.0f * t)) - 0.5f) * 4.0f;
+}
+
 // 1 - exp(-rate * dt) の軽量近似。dt が大きくても 1 を超えない。
 inline float blendForRate(float rate, float dt) {
   const float amount = rate * dt;
@@ -692,6 +705,17 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
         simulation.recordBehaviorTurnLimited(gIdx);
       }
       targetSpin = turnAxis * glm::min(wanted, spinLimit);
+    }
+    // 仲間の影響とは別に、魚は自分でも向きを変え続ける。脅威のもとでは逃避を優先する。
+    if (params.wander > 0.0f) {
+      constexpr float kWanderSeconds = 1.5f; // 同じ向きに曲がり続ける長さ（実時間）
+      const float time = simulation.getSimulationTimeSeconds() / kWanderSeconds;
+      const uint32_t id = static_cast<uint32_t>(stableId);
+      const glm::vec3 side =
+          safeNormalizeOr(glm::vec3(oldDir.z, 0.0f, -oldDir.x), glm::vec3(0.0f));
+      targetSpin += (glm::vec3(0.0f, swimNoise(id, 0u, time), 0.0f) +
+                     side * (0.3f * swimNoise(id, 1u, time))) *
+                    (params.wander * (1.0f - threat));
     }
     const float torque = params.torqueStrength * (1.0f + 3.0f * threat);
     spin += (targetSpin - spin) * blendForRate(torque, dt);
