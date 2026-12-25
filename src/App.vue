@@ -309,7 +309,8 @@
     <div ref="threeContainer" class="three-container" />
     <audio
       ref="backgroundAudio"
-      :src="'./UnderWater.mp3'"
+      :src="'./UnderWater.m4a'"
+      preload="none"
       loop
       style="display: none"
     />
