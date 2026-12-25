@@ -40,7 +40,7 @@ C++でシミュレーションを計算し、WebAssemblyの線形メモリに保
 | 凝集 | 近傍側へ寄る |
 | 近距離反発 | 魚体寸法を基準に重なりを避ける |
 | 捕食者応答 | 捕食者から逃避し、脅威状態を更新する |
-| 群れへの引力 | 追跡している最寄りの群れの中心へ、近傍が薄い個体や、仲間が片側にしかいない縁の個体ほど強く引かれる |
+| 群れへの引力 | 追跡している最寄りの群れの中心へ、近傍が薄い個体や、仲間が片側にしかいない縁の個体ほど強く引かれる。種ごとの `schoolSize` の数の仲間が見えれば引かれない |
 | 復帰 | 仲間がほとんど見えないはぐれた個体だけが、遠くの仲間を探して戻る |
 
 回転、移動、分裂を直接作る力は持ちません。いびつな輪、帯、分裂と合流は、これらの規則と係数の結果として現れます。基になる考え方は、局所相互作用だけで大きな回転群が生じることを示した Ito & Uchida (2022, [doi:10.7566/JPSJ.91.064806](https://doi.org/10.7566/JPSJ.91.064806)) です。
@@ -175,7 +175,7 @@ C++側のシミュレーション状態はWebAssembly memoryを通してJavaScri
 | JavaScript | WASM buffer view、simulation step、描画データの受け渡し |
 | Three.js | InstancedMesh、LOD、camera、post-process |
 
-通常魚は `InstancedMesh` で描画し、距離に応じてLODを切り替えます。水中fog、Bloomなどの描画処理はシミュレーション状態を変更しません。
+魚種ごとのモデルを `InstancedMesh` で描画し、距離に応じてLODを切り替えます。イワシのモデルがそろうと泳ぎ始め、ほかの魚は後から読み込みます。水中fog、Bloomなどの描画処理はシミュレーション状態を変更しません。
 
 ## 性能と検証
 
@@ -239,6 +239,7 @@ UIには、魚種ごとの挙動を決める `SpeciesParams` と、全体へ作�
 | `tau` | 通常魚が同じ近傍IDを保持する時間。寄与は寿命まで徐々に減衰する |
 | `predatorAlertRadius` | 捕食者を検知して逃避を始める距離 |
 | `schoolCohesion` | 群れの縁にいる個体が群れの中心へ引かれる強さ。小さいほど移動や分裂が増え、大きいほどまとまる |
+| `schoolSize` | 集まりたい仲間の数。周りにこの数が見えると、それ以上は集まろうとしない。小さいほど小さな群れに分かれ、1でほぼ単独になる |
 | `isPredator` | 捕食者として扱うか |
 
 ### 全体調整
@@ -307,5 +308,7 @@ GitHub Pagesへの公開には `npm run deploy` を使用します。
 ## ライセンス
 
 [MIT License](LICENSE)
+
+イワシ以外の魚のモデルは [なちゃっと水族館](https://cda-social.github.io/aquarium/models-gallery.html)（CC0 1.0）のものを軽くして使っている。
 
 水面の波テクスチャと光の投影は [Abyssal Garden](https://github.com/Noniv/abyssal-garden)（MIT License）を基にしている。全文は [public/licenses/abyssal-garden.txt](public/licenses/abyssal-garden.txt) に同梱している。

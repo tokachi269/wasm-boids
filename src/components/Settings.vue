@@ -50,6 +50,13 @@
         </div>
 
         <div class="setting-row">
+          <label :title="settingHelp.model">魚の種類<br />(Fish):</label>
+          <select v-model="settings.model" :title="settingHelp.model">
+            <option v-for="(label, key) in FISH_MODELS" :key="key" :value="key">{{ label }}</option>
+          </select>
+        </div>
+
+        <div class="setting-row">
           <label :title="settingHelp.bodyScale">体の大きさ<br />(Body Scale):</label>
           <input type="range" v-model.number="settings.bodyScale" min="0.3" max="3" step="0.05" :title="settingHelp.bodyScale" />
           <input class="value-input" type="number" v-model.number="settings.bodyScale" min="0.1" step="0.05" :title="settingHelp.bodyScale" />
@@ -116,6 +123,11 @@
         </div>
 
         <div class="setting-row">
+          <label :title="settingHelp.schoolSize">集まりたい数<br />(School Size):</label>
+          <input class="value-input" type="number" v-model.number="settings.schoolSize" min="1" step="1" :title="settingHelp.schoolSize" />
+        </div>
+
+        <div class="setting-row">
           <label :title="settingHelp.maxSpeed">巡航速度<br />(Cruise Speed):</label>
           <input type="range" v-model.number="settings.maxSpeed" min="0.1" max="1.5" step="0.01" :title="settingHelp.maxSpeed" />
           <span v-if="!editingMaxSpeed" class="editable-value" @click="startEditMaxSpeed" :title="settingHelp.maxSpeed + '（クリックして編集）'">{{ settings.maxSpeed }}</span>
@@ -176,6 +188,7 @@
 
 <script setup>
 import { nextTick, ref, watch } from 'vue';
+import { FISH_MODELS } from '../state/flockDefaults.mjs';
 
 // 親(App.vue)から渡された種族設定オブジェクト。
 // ここでは v-model で直接書き換える（親が配列で保持しているため反映される）。
@@ -201,7 +214,8 @@ function emitRemove() {
 const settingHelp = {
   species: 'この種族の表示名。',
   count: 'この種族の個体数。増やすほど重くなる。反映にはリセットが必要（要更新）。',
-  bodyScale: '体の大きさの倍率。大きいほど仲間との距離も広がる。',
+  model: '見た目に使う魚のモデル。',
+  bodyScale: 'イワシを1とした体の大きさ。大きいほど仲間との距離も広がる。',
   bodyTint: '体の模様に重ねる色。白で元の色になる。',
   cohesion: '仲間の中心へ寄る強さ。大きいほど群れが固まりやすい。',
   cohesionRange: '凝集を効かせる距離。遠くの仲間まで意識すると大きくまとまりやすい。',
@@ -211,6 +225,7 @@ const settingHelp = {
   alignmentRange: '整列を効かせる距離。近い仲間だけを見るか、少し遠くまで見るかが変わる。',
   predatorAlertRadius: '捕食者に反応し始める距離。大きいほど早めに逃げる。',
   schoolCohesion: '群れの端にいる魚が内側へ向く強さ。大きいほど密な玉になり、小さいほどほどけやすい。',
+  schoolSize: '周りにこの数の仲間が見えると、それ以上は集まろうとしない。小さいほど小さな群れに分かれ、1でほぼ単独になる。',
   maxSpeed: '平常時に泳ぐ速さの目安。逃避時はこの値に「逃避速度倍率」を掛けた速さまで上がる。',
   maxTurnAngle: '平常時に曲がる速さの上限。泳ぐ速さには影響されない。驚いたときは自動で最大5倍まで上がる。',
   maxNeighbors: '近傍として見る最大数。小さいと局所的、大きいと全体的な動きになる。',

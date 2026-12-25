@@ -1,18 +1,25 @@
 // App.vue と scripts/evaluate-behavior.mjs が共有する群れの既定値。
 
-// 捕食者は常に大型魚のモデルで描く。
-export function isLargeModel(species) {
-  return Boolean(species.isPredator) || species.model === "large";
-}
+// 魚のモデル。public/models/<キー>.glb に対応し、どれもイワシと同じ全長で作ってある。
+export const FISH_MODELS = {
+  sardine: "イワシ",
+  aji: "アジ",
+  saba: "サバ",
+  kamasu: "カマス",
+  isaki: "イサキ",
+  katsuo: "カツオ",
+  madai: "マダイ",
+  kanpachi: "カンパチ",
+  buri: "ブリ",
+};
 
-// 体長がイワシの何倍か。bodyScale はモデルへの倍率で、大型魚のモデルは元から2.5倍ある。
-export function relativeBodyLength(species) {
-  return (species.bodyScale ?? 1) * (isLargeModel(species) ? 2.5 : 1);
+export function fishModelOf(species) {
+  return species.model in FISH_MODELS ? species.model : "sardine";
 }
 
 // 重なりを避けるための体の寸法。
 export function bodyLengths(species) {
-  const length = relativeBodyLength(species);
+  const length = species.bodyScale ?? 1; // イワシを1とした体長
   return {
     bodyHeadLength: -0.15 * length,
     bodyTailLength: 0.33 * length,
@@ -20,7 +27,7 @@ export function bodyLengths(species) {
   };
 }
 
-// 最初の種が主役。model は "sardine" か "large"、bodyTint は模様へ掛ける色。
+// 最初の種が主役。bodyTint は模様へ掛ける色。
 const SIDE_SCHOOL = {
   cohesion: 0.5,
   cohesionRange: 4,
@@ -36,7 +43,6 @@ const SIDE_SCHOOL = {
   predatorAlertRadius: 2,
   schoolCohesion: 6,
   isPredator: false,
-  model: "sardine",
   bodyTint: "#ffffff",
 };
 
@@ -60,6 +66,7 @@ export const DEFAULT_SPECIES = [
     tau: 0.4, // 記憶時間
     predatorAlertRadius: 2.0, // 捕食者を察知して逃避を始める距離
     schoolCohesion: 2, // 群れの端にいる魚が内側へ向く強さ
+    schoolSize: 100000, // 周りにこの数の仲間が見えれば、それ以上は集まろうとしない
     isPredator: false,
     speciesId: 0,
     model: "sardine",
@@ -72,35 +79,89 @@ export const DEFAULT_SPECIES = [
     count: 400,
     separationRange: 0.4,
     maxSpeed: 0.45,
+    schoolSize: 120,
     speciesId: 1,
-    bodyScale: 1.5,
-    bodyTint: "#ffe9b0",
+    model: "aji",
+    bodyScale: 1.4,
   },
   {
     ...SIDE_SCHOOL,
-    species: "キビナゴ",
-    count: 1500,
-    separationRange: 0.16,
-    maxSpeed: 0.3,
+    species: "サバ",
+    count: 300,
+    separationRange: 0.45,
+    maxSpeed: 0.55,
+    schoolSize: 200,
     speciesId: 2,
-    bodyScale: 0.55,
-    bodyTint: "#b8d4ff",
+    model: "saba",
+    bodyScale: 1.7,
+  },
+  {
+    ...SIDE_SCHOOL,
+    species: "カマス",
+    count: 120,
+    separationRange: 0.5,
+    maxSpeed: 0.35,
+    schoolSize: 60,
+    speciesId: 3,
+    model: "kamasu",
+    bodyScale: 1.7,
+  },
+  {
+    ...SIDE_SCHOOL,
+    species: "イサキ",
+    count: 120,
+    separationRange: 0.55,
+    maxSpeed: 0.3,
+    schoolSize: 30,
+    alignment: 6,
+    speciesId: 4,
+    model: "isaki",
+    bodyScale: 1.6,
+  },
+  {
+    ...SIDE_SCHOOL,
+    species: "カツオ",
+    count: 40,
+    separationRange: 0.9,
+    maxSpeed: 0.75,
+    schoolSize: 15,
+    alignmentRange: 2,
+    maxTurnAngle: 0.25,
+    predatorAlertRadius: 0, // 捕食者を恐れない大きさ
+    speciesId: 5,
+    model: "katsuo",
+    bodyScale: 2.3,
+  },
+  {
+    ...SIDE_SCHOOL,
+    species: "マダイ",
+    count: 12,
+    separationRange: 1.2,
+    maxSpeed: 0.22,
+    schoolSize: 1,
+    alignment: 1, // 群れずに、ほぼ単独で泳ぐ
+    maxTurnAngle: 0.25,
+    predatorAlertRadius: 0,
+    speciesId: 6,
+    model: "madai",
+    bodyScale: 2.1,
   },
   {
     ...SIDE_SCHOOL,
     species: "カンパチ",
     count: 18,
-    cohesionRange: 5,
     separationRange: 1,
+    maxSpeed: 0.55,
+    schoolSize: 6,
+    cohesionRange: 5,
     alignment: 6,
     alignmentRange: 3,
-    maxSpeed: 0.55,
     maxTurnAngle: 0.2,
-    predatorAlertRadius: 0, // 捕食者を恐れない大きさ
+    predatorAlertRadius: 0,
     schoolCohesion: 3,
-    speciesId: 3,
-    model: "large",
-    bodyScale: 0.9,
+    speciesId: 7,
+    model: "kanpachi",
+    bodyScale: 2.3,
   },
   {
     species: "Predator",
@@ -121,10 +182,11 @@ export const DEFAULT_SPECIES = [
     torqueStrength: 6,
     horizontalTorque: 0.01,
     schoolCohesion: 0,
+    schoolSize: 1,
     isPredator: true, // 捕食者フラグ
-    speciesId: 4,
-    model: "large",
-    bodyScale: 1,
+    speciesId: 8,
+    model: "buri",
+    bodyScale: 2.6,
     bodyTint: "#ffffff",
   },
 ];

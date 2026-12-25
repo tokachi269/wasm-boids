@@ -69,6 +69,16 @@ npm run build-wasm:prod
 npm run build
 ```
 
+## 魚のモデル
+
+[配布元](https://cda-social.github.io/aquarium/models-gallery.html)（CC0 1.0）の軽量版 `*_lo.glb` を、画像を縮め遠距離用の形を加えた1ファイルにする。Python、Pillow、NumPyが要る。
+
+```powershell
+node scripts/pack-fish-model.mjs aji_lo.glb public/models/aji.glb
+```
+
+新しい魚は `src/state/flockDefaults.mjs` の `FISH_MODELS` にも加える。
+
 ## Browser benchmark
 
 ```powershell

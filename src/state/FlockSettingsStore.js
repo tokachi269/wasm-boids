@@ -5,7 +5,7 @@ const STORAGE_KEY = 'boids_settings';
 // - 重大な挙動変更（パラメータの意味変更/追加/削除）が入った場合に +1 する。
 // - メジャーが一致しない（または未保存=旧ユーザ）場合は、localStorage の設定を使わず
 //   デフォルト設定で上書きし、再アクセス時の「変な動き」を防ぐ。
-const SETTINGS_SCHEMA_MAJOR_VERSION = 8;
+const SETTINGS_SCHEMA_MAJOR_VERSION = 9;
 const STORAGE_VERSION_KEY = 'boids_settings_schema_major';
 const DEFAULT_SPECIES_FALLBACK = {
   species: 'Species',
@@ -30,6 +30,7 @@ const DEFAULT_SPECIES_FALLBACK = {
   isPredator: false,
   speciesId: 0,
   schoolCohesion: 6,
+  schoolSize: 200,
   model: 'sardine',
   bodyScale: 1,
   bodyTint: '#ffffff',
@@ -133,8 +134,7 @@ export function createFlockSettingsStore(defaultSettings = [], defaultSystem = {
 
   /**
    * 保存済み設定から「個体数(count)」だけを抜き出す。
-   * - speciesId がある場合はそれを優先してキー化する（名前変更に強い）
-   * - ない場合は species 名 + predator フラグで一致させる
+   * species 名と predator フラグで一致させる。番号は既定の魚種が変わるとずれるので使わない。
    */
   function tryLoadSpeciesCountsFromStorage() {
     const snapshot = readStorageSnapshot();
@@ -155,11 +155,6 @@ export function createFlockSettingsStore(defaultSettings = [], defaultSystem = {
       const count = Math.max(0, Math.floor(rawCount));
       const isPredator = Boolean(entry.isPredator);
       const species = typeof entry.species === 'string' ? entry.species : '';
-      const speciesId = Number(entry.speciesId);
-
-      if (Number.isFinite(speciesId)) {
-        counts.set(`id:${speciesId}|pred:${isPredator}`, count);
-      }
       if (species) {
         counts.set(`name:${species}|pred:${isPredator}`, count);
       }
@@ -181,16 +176,7 @@ export function createFlockSettingsStore(defaultSettings = [], defaultSystem = {
         return;
       }
       const isPredator = Boolean(entry.isPredator);
-      const speciesId = Number(entry.speciesId);
-      const species = typeof entry.species === 'string' ? entry.species : '';
-
-      let nextCount;
-      if (Number.isFinite(speciesId)) {
-        nextCount = countsMap.get(`id:${speciesId}|pred:${isPredator}`);
-      }
-      if (!Number.isFinite(nextCount) && species) {
-        nextCount = countsMap.get(`name:${species}|pred:${isPredator}`);
-      }
+      const nextCount = countsMap.get(`name:${entry.species}|pred:${isPredator}`);
       if (Number.isFinite(nextCount)) {
         entry.count = Math.max(0, Math.floor(nextCount));
       }
@@ -385,6 +371,7 @@ function sanitizeSpeciesEntry(entry = {}, fallback = DEFAULT_SPECIES_FALLBACK) {
   result.species = speciesName || base.species || DEFAULT_SPECIES_FALLBACK.species;
   result.isPredator = Boolean(merged.isPredator);
   result.schoolCohesion = Math.max(0, toFinite(merged.schoolCohesion, base.schoolCohesion ?? 0));
+  result.schoolSize = Math.max(1, toFinite(merged.schoolSize, base.schoolSize ?? 200));
   result.bodyScale = Math.max(0.1, toFinite(merged.bodyScale, base.bodyScale ?? 1));
 
   return result;

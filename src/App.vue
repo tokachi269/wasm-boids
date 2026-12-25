@@ -331,7 +331,7 @@ import {
   OceanSurface,
 } from "./rendering/OceanBackdrop.js";
 import { SEABED_GLSL, createSandTexture } from "./rendering/Seabed.js";
-import { DEFAULT_SPECIES, DEFAULT_TUNING } from "./state/flockDefaults.mjs";
+import { DEFAULT_SPECIES, DEFAULT_TUNING, FISH_MODELS, fishModelOf } from "./state/flockDefaults.mjs";
 import { ParticleField } from "./rendering/ParticleField.js";
 import {
   UNDERWATER_MEDIUM_GLSL,
@@ -354,7 +354,7 @@ import { LivePerformanceMonitor } from "./benchmark/LivePerformanceMonitor.js";
 
 const buildVersion = process.env.VUE_APP_BUILD_VERSION || "unknown";
 
-// WASM 側の初期配置レンジ（posRange）。描画側の位置量子化レンジ決定にも使う。
+// WASM 側の初期配置レンジ（posRange）。
 const DEFAULT_SIMULATION_POS_RANGE = 5;
 const browserBenchmarkConfig = readBrowserBenchmarkConfig(
   typeof window !== "undefined" ? window.location.search : "",
@@ -565,7 +565,6 @@ function snapshotSettingsList(list) {
   return list.map((item) => JSON.parse(JSON.stringify(toRaw(item))));
 }
 
-let cachedTotalBoidCount = totalBoids.value;
 let lastSpeciesSignature = getSpeciesSignature(settings);
 let previousSettingsSnapshot = snapshotSettingsList(settings);
 let pendingStateForReinitialize = null; // 再初期化待ちの状態スナップショット
@@ -1123,19 +1122,7 @@ function applyShadowDebugState() {
   if (groundMesh) {
     groundMesh.receiveShadow = enabled;
   }
-  if (instancedMeshHigh) {
-    instancedMeshHigh.castShadow = enabled;
-    instancedMeshHigh.receiveShadow = enabled;
-  }
-  if (instancedMeshLow) {
-    instancedMeshLow.castShadow = enabled;
-    instancedMeshLow.receiveShadow = enabled;
-  }
-  const largeMesh = boidInstancing.getMeshes().large;
-  if (largeMesh) {
-    largeMesh.castShadow = enabled;
-    largeMesh.receiveShadow = enabled;
-  }
+  boidInstancing.setShadowsEnabled(enabled);
 }
 
 function rebuildFogPipeline() {
@@ -1317,7 +1304,7 @@ function scheduleWebglRecovery(reason) {
       // GPUは失われるので、boidsは次フレームの update() で再送される。
       // モデルロード済みならインスタンシングを作り直して描画を復帰する。
       if (boidAssetsReady) {
-        initInstancedBoids(cachedTotalBoidCount || totalBoids.value || 0);
+        initInstancedBoids();
       }
 
       // ループが止まっていれば再開。
@@ -1574,33 +1561,7 @@ function onWindowResize() {
   fogPipeline?.resize(width, height);
 }
 
-function createSinCosLutTexture(size) {
-  const data = new Uint8Array(size * 4);
-  for (let i = 0; i < size; i++) {
-    const angle = (i / size) * Math.PI * 2;
-    const sinValue = Math.sin(angle);
-    const cosValue = Math.cos(angle);
-    data[i * 4] = Math.round((sinValue * 0.5 + 0.5) * 255);
-    data[i * 4 + 1] = Math.round((cosValue * 0.5 + 0.5) * 255);
-    data[i * 4 + 2] = 0;
-    data[i * 4 + 3] = 255;
-  }
-  const texture = new THREE.DataTexture(data, size, 1, THREE.RGBAFormat);
-  texture.needsUpdate = true;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearFilter;
-  texture.generateMipmaps = false;
-  texture.flipY = false;
-  return texture;
-}
-
 const TRIPLE_BUFFER_SIZE = 3; // BoidInstancing のトリプルバッファ数
-const HIDDEN_POSITION = 1e6; // 非表示インスタンスを退避させる座標値
-const IDENTITY_QUATERNION = [0, 0, 0, 1]; // 非表示インスタンスに適用する無回転クォータニオン
-const SIN_LUT_SIZE = 256; // 尾びれアニメ用サイン LUT サイズ
-const sinCosLutTexture = createSinCosLutTexture(SIN_LUT_SIZE);
 // LOD距離閾値（平方距離）: 近距離はハイポリ、中距離はLOD+アニメ、遠距離はLOD静止
 const LOD_DISTANCE_PRESET = deviceProfile.isMobile
   ? { nearSq: 1.5, midSq: 9 } // モバイルは近距離のみハイLODにして描画負荷を抑える
@@ -1619,8 +1580,6 @@ const tailAnimation = {
     uTailForward: { value: new THREE.Vector3(0, 0, 1) }, // 尾アニメの進行方向ベクトル
     uTailUp: { value: new THREE.Vector3(0, 1, 0) }, // 尾アニメの上方向ベクトル
     uTailEnable: { value: 1 }, // アニメーション有効/無効
-    uSinLut: { value: sinCosLutTexture },
-    uLutSize: { value: SIN_LUT_SIZE },
   },
 };
 
@@ -1628,15 +1587,10 @@ const boidInstancing = new BoidInstancing({
   tailAnimation,
   sunVariation: underwaterSunVariation,
   tripleBufferSize: TRIPLE_BUFFER_SIZE,
-  hiddenPosition: HIDDEN_POSITION,
-  identityQuaternion: IDENTITY_QUATERNION,
   lodNearDistanceSq: LOD_NEAR_DISTANCE_SQ,
   lodMidDistanceSq: LOD_MID_DISTANCE_SQ,
   forceLowLod: deviceProfile.isMobile,
 });
-
-let instancedMeshHigh = null;
-let instancedMeshLow = null;
 
 // 海中シーンの色味をまとめて管理する定数群
 const OCEAN_GROUND_LEVEL = -9;
@@ -2095,13 +2049,8 @@ function restoreFlockState(previousState, oldSettings, newSettings) {
   wasmBridge?.restoreState(previousState, oldSettings, newSettings);
 }
 
-// 3D モデルとマテリアルの保持用変数
-let boidModel = null;
-let boidModelLod = null;
-let originalMaterial = null;
-let originalMaterialLod = null;
-let predatorModel = null;
-let predatorMaterial = null;
+// モデル名 → 読み込みの Promise
+const fishModelLoads = new Map();
 
 // 前回の Unit 色分け状態を保持（OFF→ON 検知用）
 let lastShowUnitColors = false;
@@ -2119,7 +2068,7 @@ function getSpeciesSignature(specList = settings) {
   return specList
     .map(
       (s, index) =>
-        `${index}:${(s && s.count) || 0}:${s && s.isPredator ? 1 : 0}`
+        `${index}:${(s && s.count) || 0}:${s && s.isPredator ? 1 : 0}:${s && s.model}`
     )
     .join("|");
 }
@@ -2156,9 +2105,7 @@ function reinitializeFlockNow() {
     pendingSettingsSnapshot = null;
     return;
   }
-  const total = getTotalBoidCount();
-  cachedTotalBoidCount = total;
-  initInstancedBoids(total);
+  initInstancedBoids();
 
   if (pendingState?.count > 0) {
     restoreFlockState(pendingState, oldSettingsRef, newSettingsRef);
@@ -2192,195 +2139,64 @@ function scheduleFlockReinitialize() {
 }
 
 // インスタンシングメッシュを初期化（個体数に応じてバッファを確保）
-function initInstancedBoids(count) {
-  if (
-    !scene ||
-    !boidModel ||
-    !boidModelLod ||
-    !originalMaterial ||
-    !originalMaterialLod ||
-    !predatorModel
-  ) {
-    console.warn("initInstancedBoids: required assets are not ready");
+function initInstancedBoids() {
+  if (!scene) {
+    console.warn("initInstancedBoids: scene is not ready");
     return;
   }
 
   boidInstancing.setSpecies(settings);
-  const initialized = boidInstancing.init(scene, {
-    count,
-    boidModel,
-    boidModelLod,
-    highMaterial: originalMaterial,
-    lowMaterial: originalMaterialLod,
-    largeModel: predatorModel,
-    largeMaterial: predatorMaterial,
-  });
-
-  if (!initialized) {
+  if (!boidInstancing.init(scene)) {
     console.error("Failed to initialize boid instancing");
     return;
   }
-
-  const meshes = boidInstancing.getMeshes();
-  instancedMeshHigh = meshes.high;
-  instancedMeshLow = meshes.low;
+  // 泳ぎ始めるのを待たせず、使う魚だけを後から読む。
+  for (const species of settings) {
+    if (species.count > 0) loadFishModel(fishModelOf(species));
+  }
 
   applyShadowDebugState();
-
-  if (instancedMeshHigh?.instanceColor) {
-    instancedMeshHigh.instanceColor.needsUpdate = true;
-  }
-  if (instancedMeshLow?.instanceColor) {
-    instancedMeshLow.instanceColor.needsUpdate = true;
-  }
 }
 
-function loadBoidModel(callback) {
-  const loader = new GLTFLoader();
-  const basePath = process.env.BASE_URL || "/"; // publicPath を取得
-  const textureLoader = new THREE.TextureLoader();
-  let pendingAssets = 3;
-  const notifyReady = () => {
-    pendingAssets = Math.max(0, pendingAssets - 1);
-    if (pendingAssets === 0) {
-      callback();
-    }
-  };
-  const texture = textureLoader.load(
-    "./models/fish.png", // テクスチャのパス
-    () => {
-      console.log("Texture loaded successfully.");
-    },
-    undefined,
-    (error) => {
-      console.error("An error occurred while loading the texture:", error);
-    }
-  );
-  const textureLod = textureLoader.load(
-    "./models/fish_lod.png", // テクスチャのパス
-    () => {
-      console.log("Texture loaded successfully.");
-    },
-    undefined,
-    (error) => {
-      console.error("An error occurred while loading the texture:", error);
-    }
-  );
-  texture.flipY = false;
-  texture.colorSpace = THREE.SRGBColorSpace; // sRGBカラー空間を使用
-  textureLod.flipY = false;
-  textureLod.colorSpace = THREE.SRGBColorSpace;
-
-  const predatorTexture = textureLoader.load(
-    "./models/fishPredetor.png",
-    () => {
-      console.log("Predator texture loaded successfully.");
-    },
-    undefined,
-    (error) => {
-      console.error(
-        "An error occurred while loading the predator texture:",
-        error
-      );
-    }
-  );
-  predatorTexture.flipY = false;
-  predatorTexture.colorSpace = THREE.SRGBColorSpace;
-
-  let boidMaterial = new THREE.MeshStandardMaterial({
-    color: 0xffffff, // 銀色は実写テクスチャが持つ
-    roughness: 0.45,      // これより滑らかだと太陽の反射が白飛びする
-    metalness: 0.35,      // 魚体の濡れた質感
-    envMapIntensity: 1.0, // 環境マップ反射（控えめ）
-    transparent: false,
-    alphaTest: 0.5,
-    map: texture,
-    vertexColors: false,
-    vertexColor: 0xffffff,
-  });
-
-  let boidLodMaterial = new THREE.MeshStandardMaterial({
-    color: 0xffffff, // 銀色は実写テクスチャが持つ
-    roughness: 0.45,      // 近距離用と揃え、切り替わりを目立たせない
-    metalness: 0.25,      // 遠方は控えめな光沢
-    envMapIntensity: 0.7, // 環境マップ反射（LOD は控えめ）
-    transparent: false,
-    alphaTest: 0.5,
-    map: textureLod,
-    vertexColors: false,
-    vertexColor: 0xffffff,
-  });
-
-  originalMaterial = boidMaterial;
-  originalMaterialLod = boidLodMaterial;
-  predatorMaterial = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.4,       // 捕食者も落ち着いた光沢
-    metalness: 0.3,       // 大型魚の質感
-    envMapIntensity: 0.8, // 環境マップ反射
-    transparent: false,
-    alphaTest: 0.5,
-    map: predatorTexture,
-    vertexColors: false,
-    vertexColor: 0xffffff,
-  });
-  loader.load(
-    `./models/boidModel.glb`, // モデルのパス
-    (gltf) => {
-      boidModel = gltf.scene;
-
-      // マテリアルの transparent と alphaTest を変更
-      boidModel.traverse((child) => {
-        if (child.isMesh) {
-          child.material = boidMaterial; // 半透明を有効化
-        }
-      });
-
-      notifyReady();
-    },
-    undefined,
-    (error) => {
-      console.error("An error occurred while loading the model:", error);
-      notifyReady();
-    }
-  );
-
-  loader.load(
-    `./models/boidModel_lod.glb`, // LODモデルのパス
-    (gltf) => {
-      boidModelLod = gltf.scene;
-
-      // マテリアルの transparent と alphaTest を変更
-      boidModelLod.traverse((child) => {
-        if (child.isMesh) {
-          child.material = boidLodMaterial; // 半透明を有効化
-        }
-      });
-
-      notifyReady();
-    },
-    undefined,
-    (error) => {
-      console.error("An error occurred while loading the LOD model:", error);
-      notifyReady();
-    }
-  );
-
-  loader.load(
-    `./models/boidPredetorModel.glb`,
-    (gltf) => {
-      predatorModel = gltf.scene;
-      notifyReady();
-    },
-    undefined,
-    (error) => {
-      console.error(
-        "An error occurred while loading the predator model:",
-        error
-      );
-      notifyReady();
-    }
-  );
+// 魚のモデルを読み込んで描画へ渡す。同じ魚は一度だけ読む。
+function loadFishModel(name) {
+  if (!fishModelLoads.has(name)) {
+    fishModelLoads.set(
+      name,
+      new GLTFLoader()
+        .loadAsync(`./models/${name}.glb`)
+        .then((gltf) => {
+          const lane = (lod, surface) => {
+            const mesh = gltf.scene.getObjectByName(lod);
+            const material = new THREE.MeshStandardMaterial({
+              roughness: 0.45, // これより滑らかだと太陽の反射が白飛びする
+              alphaTest: 0.5,
+              map: mesh.material.map,
+              ...surface,
+            });
+            if (name === "sardine") {
+              material.userData.sidePhoto = true; // 真横からの写真を貼ったモデル
+            } else {
+              material.side = THREE.DoubleSide; // ひれは1枚の板
+              // 背の色や模様が反射で白く飛ばないようにする
+              material.roughness = 0.65;
+              material.metalness = 0.1;
+              material.color.set(0xc4c4c4);
+            }
+            return { geometry: mesh.geometry, material };
+          };
+          boidInstancing.addModel(name, {
+            near: lane("near", { metalness: 0.35, envMapIntensity: 1.0 }),
+            far: lane("far", { metalness: 0.25, envMapIntensity: 0.7 }),
+          });
+        })
+        .catch((error) => {
+          fishModelLoads.delete(name); // 次に使うときに読み直す
+          console.error(`${FISH_MODELS[name]}のモデルを読み込めませんでした`, error);
+        }),
+    );
+  }
+  return fishModelLoads.get(name);
 }
 
 function clearUnitVisuals() {
@@ -2800,9 +2616,6 @@ function animate(frameTimeMs) {
     wasmBridge?.endLocalitySample();
   }
 
-  const meshes = boidInstancing.getMeshes();
-  instancedMeshHigh = meshes.high;
-  instancedMeshLow = meshes.low;
   const submitRender = () => {
     oceanSurface?.renderWaves(renderer, shaderTime);
     if (fogPipeline?.isReady()) {
@@ -2812,17 +2625,6 @@ function animate(frameTimeMs) {
       renderer.render(scene, camera);
     }
   };
-
-  if (!instancedMeshHigh || !instancedMeshLow) {
-    controls.update();
-    updateParticleUniforms();
-    livePerformanceMonitor.beginGpu(renderer.getContext());
-    submitRender();
-    livePerformanceMonitor.endGpu();
-    finishLivePerformanceFrame();
-    scheduleNextFrame();
-    return;
-  }
 
   const { positions, orientations, velocities, stableIds, speciesIds } = browserBenchmark
     ? browserBenchmark.measure('wasm_to_js_views', () => getWasmViews(count))
@@ -2840,27 +2642,16 @@ function animate(frameTimeMs) {
       stableIds,
       speciesIds,
       cameraPosition: camera.position,
-      originPosition: controls?.target,
-      posRange: DEFAULT_SIMULATION_POS_RANGE,
       preserveLod: paused.value,
-      quantizePositions: browserBenchmarkConfig?.quantizePositions ?? false,
     });
-  const updateInfo = browserBenchmark
+  browserBenchmark
     ? browserBenchmark.measure('js_instance_packing', updateInstancing)
     : livePerformanceMonitor.measureJavascript(updateInstancing);
   updateBehaviorInspector(positions, stableIds);
 
-  if (
-    showUnitColors.value &&
-    instancedMeshHigh.instanceColor &&
-    instancedMeshLow.instanceColor
-  ) {
+  if (showUnitColors.value) {
     const diagnostics = wasmBridge?.getDiagnostics?.({ boidCount: count, unitMappings: true, unitDensities: true }) ?? null;
     const unitMappings = diagnostics?.unitMappings ?? null;
-    const highCount = updateInfo.highCount;
-    const lowCount = updateInfo.lowCount;
-    const highMap = updateInfo?.highInstanceToBoid ?? null;
-    const lowMap = updateInfo?.lowInstanceToBoid ?? null;
 
     if (unitMappings) {
       if (unitIdScratchSize !== count) {
@@ -2883,69 +2674,26 @@ function animate(frameTimeMs) {
 
       const applyDensityColor = Boolean(unitDensities && densityCount > 0);
 
-      for (let inst = 0; inst < highCount; inst++) {
-        const boidIndex = highMap ? highMap[inst] : inst;
-        const unitId =
-          boidIndex >= 0 && boidIndex < unitIdScratchSize
-            ? unitIdScratch[boidIndex]
-            : -1;
-
-        if (applyDensityColor && unitId >= 0 && unitId < densityCount) {
-          const density = unitDensities[unitId];
-          const normalized = Math.min(Math.max(density * densityScale, 0), 1);
-          const hue = hueMax - normalized * hueSpan;
-          unitColor.setHSL(hue, 0.85, 0.55);
-        } else if (unitId >= 0) {
-          unitColor.setHSL((unitId % 100) / 100, 0.8, 0.6);
-        } else {
-          unitColor.setRGB(1, 0, 0);
+      for (const { mesh, boids } of boidInstancing.getLanes()) {
+        for (let inst = 0; inst < mesh.count; inst++) {
+          const unitId = unitIdScratch[boids[inst]];
+          if (applyDensityColor && unitId >= 0 && unitId < densityCount) {
+            const density = unitDensities[unitId];
+            const normalized = Math.min(Math.max(density * densityScale, 0), 1);
+            const hue = hueMax - normalized * hueSpan;
+            unitColor.setHSL(hue, 0.85, 0.55);
+          } else if (unitId >= 0) {
+            unitColor.setHSL((unitId % 100) / 100, 0.8, 0.6);
+          } else {
+            unitColor.setRGB(1, 0, 0);
+          }
+          mesh.setColorAt(inst, unitColor);
         }
-
-        instancedMeshHigh.setColorAt(inst, unitColor);
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       }
-
-      for (let inst = 0; inst < lowCount; inst++) {
-        const boidIndex = lowMap ? lowMap[inst] : inst;
-        const unitId =
-          boidIndex >= 0 && boidIndex < unitIdScratchSize
-            ? unitIdScratch[boidIndex]
-            : -1;
-
-        if (applyDensityColor && unitId >= 0 && unitId < densityCount) {
-          const density = unitDensities[unitId];
-          const normalized = Math.min(Math.max(density * densityScale, 0), 1);
-          const hue = hueMax - normalized * hueSpan;
-          unitColor.setHSL(hue, 0.85, 0.55);
-        } else if (unitId >= 0) {
-          unitColor.setHSL((unitId % 100) / 100, 0.8, 0.6);
-        } else {
-          unitColor.setRGB(1, 0, 0);
-        }
-
-        instancedMeshLow.setColorAt(inst, unitColor);
-      }
-
-      instancedMeshHigh.instanceColor.needsUpdate = true;
-      instancedMeshLow.instanceColor.needsUpdate = true;
     }
-  } else if (
-    lastShowUnitColors &&
-    instancedMeshHigh.instanceColor &&
-    instancedMeshLow.instanceColor
-  ) {
-    const whiteColor = new THREE.Color(1, 1, 1);
-    const highCount = updateInfo.highCount;
-    const lowCount = updateInfo.lowCount;
-
-    for (let i = 0; i < highCount; i++) {
-      instancedMeshHigh.setColorAt(i, whiteColor);
-    }
-    for (let i = 0; i < lowCount; i++) {
-      instancedMeshLow.setColorAt(i, whiteColor);
-    }
-    instancedMeshHigh.instanceColor.needsUpdate = true;
-    instancedMeshLow.instanceColor.needsUpdate = true;
-    console.log("✓ Reset vertex colors to white (OFF mode)");
+  } else if (lastShowUnitColors) {
+    for (const { mesh } of boidInstancing.getLanes()) mesh.instanceColor = null;
   }
 
   lastShowUnitColors = showUnitColors.value;
@@ -3060,9 +2808,7 @@ onMounted(() => {
   }
 
   initThreeJS();
-  loadBoidModel(() => {
-    console.log("Boid model loaded successfully.");
-
+  loadFishModel("sardine").then(() => {
     boidAssetsReady = true;
     if (browserBenchmarkConfig) {
       wasmBridge?.configureBenchmarkDiagnostics({

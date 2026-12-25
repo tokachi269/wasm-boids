@@ -928,6 +928,7 @@ function buildSpeciesParams(wasm, settings) {
       predatorAlertRadius: toNumber(raw.predatorAlertRadius, 1.0),
       isPredator: Boolean(raw.isPredator),
       schoolCohesion: Math.max(0, toNumber(raw.schoolCohesion, 0)),
+      schoolSize: Math.max(1, toNumber(raw.schoolSize, 1)),
     });
   });
 
