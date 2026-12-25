@@ -1099,10 +1099,7 @@ function handleKeydown(e) {
 }
 
 function applyTailAnimationDebugState() {
-  const enabled = debugControls.enableTailAnimation ? 1 : 0;
-  if (tailAnimation?.uniforms?.uTailEnable) {
-    tailAnimation.uniforms.uTailEnable.value = enabled;
-  }
+  boidInstancing.setSwimEnabled(debugControls.enableTailAnimation);
 }
 
 function applyShadowDebugState() {
@@ -1568,23 +1565,7 @@ const LOD_DISTANCE_PRESET = deviceProfile.isMobile
   : { nearSq: 36, midSq: 625 }; // 起動時の視点からも尾の動きが見える距離
 const LOD_NEAR_DISTANCE_SQ = LOD_DISTANCE_PRESET.nearSq;
 const LOD_MID_DISTANCE_SQ = LOD_DISTANCE_PRESET.midSq;
-const tailAnimation = {
-  uniforms: {
-    uTailTime: { value: 0 }, // 時間（波形生成用）
-    uTailAmplitude: { value: 0.14 }, // 振幅（全身の揺れ幅）
-    uTailFrequency: { value: 10.0 }, // 周波数（くねり速度）
-    uTailPhaseStride: { value: 5.0 }, // 体の長さ方向の位相差（波長に相当）
-    uTailTurnStrength: { value: 0.04 }, // 旋回時の強度（上限の6rad/sでも体が折れない曲がりに留める）
-    uTailSpeedScale: { value: 1 }, // 速度による影響度
-    uTailRight: { value: new THREE.Vector3(1, 0, 0) }, // 尾アニメの右方向ベクトル
-    uTailForward: { value: new THREE.Vector3(0, 0, 1) }, // 尾アニメの進行方向ベクトル
-    uTailUp: { value: new THREE.Vector3(0, 1, 0) }, // 尾アニメの上方向ベクトル
-    uTailEnable: { value: 1 }, // アニメーション有効/無効
-  },
-};
-
 const boidInstancing = new BoidInstancing({
-  tailAnimation,
   sunVariation: underwaterSunVariation,
   tripleBufferSize: TRIPLE_BUFFER_SIZE,
   lodNearDistanceSq: LOD_NEAR_DISTANCE_SQ,
@@ -1943,7 +1924,7 @@ function updateGroundUnderwaterMedium(material, config) {
 }
 
 function updateInstancingMaterialUniforms(time) {
-  boidInstancing.setTailUniformTime(time);
+  boidInstancing.setSwimTime(time);
   underwaterSunVariation.uniforms.uSunVariationTime.value = time;
   particleField?.setTime(time);
 }
