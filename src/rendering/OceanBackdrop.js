@@ -62,71 +62,62 @@ export const OCEAN_SURFACE_GLSL = /* glsl */`
   uniform float uOceanMetresPerUnit;
   uniform float uOceanWaveLastMip;
 
-  // 参照元より高いmipを引き、光芒を太く柔らかい帯に寄せる。
-  // 細かいcausticをそのまま出すと、天球では迷彩柄のような粒に見える。
-  float shaftPattern(vec2 q) {
-    float broad = textureLod(uOceanWaves, q / 27.0, 3.5).r;
-    float detail = textureLod(uOceanWaves, q.yx / 11.0 + 0.3, 3.0).r;
-    return smoothstep(.3, .7, broad) * smoothstep(.15, .6, detail);
-  }
-
-  float shaftContrast(vec3 eye, vec3 ray, float distanceToSurface) {
-    // 参照元の低精度な積分をそのまま使い、環境光を足す代わりに
-    // 波テクスチャの平均値を引いて、天球の明度差だけを残す。
-    const int samples = 12;
-    const float greenScatter = .0235;
-    const float greenDepth = .0245;
-    float stepSize = min(distanceToSurface, 120.0) / float(samples);
-    vec2 sunSlope = uOceanSun.xz / uOceanSun.y;
-    vec2 stepXZ = (ray.xz - sunSlope * ray.y) * stepSize;
-    vec2 q = eye.xz - sunSlope * eye.y + .5 * stepXZ;
+  // 差し込む光は太陽と平行なので、どの筋も太陽の一点から放射状に伸びて見える。
+  // 視線の脇にある層を横への距離ごとに引くと、筋に沿って値が一定になり途切れない。
+  float sunShafts(vec3 eye, vec3 ray) {
+    vec3 axisX = normalize(vec3(uOceanSun.y, -uOceanSun.x, 0.0));
+    vec3 axisY = cross(uOceanSun, axisX);
+    vec2 across = vec2(dot(ray, axisX), dot(ray, axisY));
+    float spread = max(length(across), .02);
+    vec2 origin = vec2(dot(eye, axisX), dot(eye, axisY));
     float mean = textureLod(uOceanWaves, vec2(.5), uOceanWaveLastMip).r;
-    float ambient = smoothstep(.3, .7, mean) * smoothstep(.15, .6, mean);
-    float extinction = greenDepth * ray.y / uOceanSun.y - greenScatter;
-    float attenuationStep = exp(extinction * stepSize);
-    float attenuation = exp(greenDepth * eye.y / uOceanSun.y + extinction * .5 * stepSize);
+    float side = 1.6;
     float sum = 0.0;
-    for (int i = 0; i < samples; ++i) {
-      sum += attenuation * (shaftPattern(q) - ambient);
-      attenuation *= attenuationStep;
-      q += stepXZ;
+    for (int i = 0; i < 6; ++i) {
+      float along = side / spread;
+      float depth = -(eye.y + ray.y * along);
+      float light = smoothstep(0.0, 34.0, depth) * exp(-max(depth, 0.0) * .018 - along * .012);
+      vec2 q = origin + across / spread * side;
+      sum += (textureLod(uOceanWaves, q / 17.0 + float(i) * .37, 2.5).r - mean) * light;
+      side *= 1.75;
     }
+    // 見下ろす先は光が届きにくく、太陽の間近では筋が重なって均される。
     float facing = max(dot(ray, uOceanSun), 0.0);
-    float phase = .2 + 2.0 * facing * facing * facing;
-    return sum * stepSize * greenScatter * 6.0 * .54 * phase;
+    return sum * .42 * smoothstep(-.7, .15, ray.y) * (1.0 - .55 * facing * facing * facing);
   }
 
-  // 水面を透かして見える明度の変動。媒質が決めた色の明度だけを動かすので、
-  // 無限遠の色の定義はひとつのままで、ここでは色相を足さない。
-  // 波が消える境界はSnell窓（water->air の全反射）だけが決める。
-  float oceanSurfaceVariation(vec3 ray) {
-    if (cameraPosition.y >= uOceanLevel) return 0.0;
-    // reach が 0 になりきった先なので、ここで切っても縁にはならない。
-    if (ray.y <= 0.01) return 0.0;
+  // 媒質が決めた無限遠の色へ、水面の波・太陽・差し込む光を重ねる。
+  // 太陽から離れた方向の平均の色は変えない。
+  vec3 oceanBackdrop(vec3 water, vec3 ray) {
+    if (cameraPosition.y >= uOceanLevel) return water;
     vec3 eye = (cameraPosition - vec3(0.0, uOceanLevel, 0.0)) * uOceanMetresPerUnit;
-    float distanceToSurface = -eye.y / ray.y;
+    float variation = sunShafts(eye, ray);
+    vec3 sun = vec3(0.0);
 
-    vec2 surface = eye.xz + ray.xz * distanceToSurface;
-    vec2 slope = (texture2D(uOceanWaves, surface / 13.0).ba
-                + texture2D(uOceanWaves, surface.yx / 4.7 + .2).ba * .7
-                + texture2D(uOceanWaves, surface / 37.0 + .6).ba * .8)
-               * (1.0 - smoothstep(60.0, 260.0, distanceToSurface));
+    // 波は水平線へ向けて無限に細かくなるので、そこへ滑らかに消す。
+    float reach = smoothstep(0.02, 0.5, ray.y);
+    if (reach > 0.0) {
+      float distanceToSurface = -eye.y / ray.y;
+      vec2 surface = eye.xz + ray.xz * distanceToSurface;
+      // 同じ向きや直角に重ねると織り目に見えるので、半端な角度でずらす。
+      const mat2 turnA = mat2(.819, .574, -.574, .819);
+      const mat2 turnB = mat2(-.292, .956, -.956, -.292);
+      vec2 slope = texture2D(uOceanWaves, surface / 14.0).ba
+                 + texture2D(uOceanWaves, turnA * surface / 6.1 + .2).ba * turnA * .6
+                 + texture2D(uOceanWaves, turnB * surface / 33.0 + .6).ba * turnB * .9;
 
-    vec3 normal = normalize(vec3(-slope.x * .8, -1.0, -slope.y * .8));
-    float incidence = clamp(dot(ray, -normal), 0.0, 1.0);
-    float k = 1.0 - 1.769 * (1.0 - incidence * incidence);
-    float window = smoothstep(0.0, .22, k);
-    float fresnel = pow(1.0 - sqrt(max(k, 0.0)), 5.0);
-    // 参照元は屈折した空のサンプル位置をずらすが、ここは天球の明度を動かすため、
-    // 同じ利得だと飽和して縁の立った斑点になる。飽和しない範囲まで利得を下げる。
-    float ripple = clamp(1.0 + 1.5 * (.6 * slope.x - .8 * slope.y), .55, 1.6) - 1.0;
-    // 水面は水平線の方向で無限に遠ざかるので、そこへ向けて滑らかに消す。
-    // 距離で打ち切ると、カメラ深度ごとに決まった仰角へ水平な縁ができる。
-    float reach = smoothstep(0.0, 0.45, ray.y);
+      // 波の片側だけが空を映して光る。暗い側は浅く、明るい側を強くする。
+      float tilt = .6 * slope.x - .8 * slope.y;
+      variation += (exp(min(tilt, 1.0) * .75) - 1.08) * .38 * reach;
 
-    // 水面は上側がなめらかな光なので、波は陰影を添える程度に留める。
-    return (ripple * .5 * window * (1.0 - fresnel)
-          + shaftContrast(eye, ray, distanceToSurface)) * reach;
+      // 波が太陽の像を崩し、中心の明るさと周りのきらめきになる。
+      vec2 miss = ray.xz - uOceanSun.xz + slope * .1;
+      float off = dot(miss, miss);
+      sun = vec3(.01, .11, .26) * exp(-off / .12)
+          + vec3(.10, .5, .8) * exp(-off / .022)
+          + vec3(1.6, 2.2, 2.4) * exp(-off / .0022);
+    }
+    return water * clamp(1.0 + variation, .6, 2.2) + sun * clamp(1.0 + variation, .5, 1.6);
   }
 `;
 

@@ -333,6 +333,7 @@ import {
   OCEAN_SUN_DIRECTION,
   OceanSurface,
 } from "./rendering/OceanBackdrop.js";
+import { SEABED_GLSL, createSandTexture } from "./rendering/Seabed.js";
 import { DEFAULT_SPECIES, DEFAULT_TUNING, SCHOOL_SHAPES } from "./state/flockDefaults.mjs";
 import { ParticleField } from "./rendering/ParticleField.js";
 import {
@@ -615,7 +616,8 @@ let dirLight = null; // ディレクショナルライトの参照
 let ambientLight = null; // 環境光。非永続の照明調整UIから更新する
 let groundMesh = null; // 地面メッシュの参照
 let oceanSphere = null; // 背景天球。Fog調整時の比較用に表示を切り替える
-let oceanSurface = null; // 天球の上側に重ねる水面の揺らぎ
+let oceanSurface = null; // 水面の波。天球と海底の光が使う
+let sandTexture = null; // 海底の砂の模様
 let underwaterEnvMap = null; // 海中スペキュラ用 PMREM 環境マップ
 
 /*
@@ -1208,6 +1210,8 @@ function disposeRendererAndPipeline() {
 
   oceanSurface?.dispose();
   oceanSurface = null;
+  sandTexture?.dispose();
+  sandTexture = null;
 
   if (underwaterEnvMap) {
     underwaterEnvMap.dispose();
@@ -1646,7 +1650,7 @@ const OCEAN_GROUND_LEVEL = -9;
 const OCEAN_SURFACE_LEVEL = 100; // 水面の高さ。水面の波の見え方だけが使う
 const OCEAN_DRAW_DISTANCE = 800; // 天球の半径。ここで水が終わる
 const OCEAN_COLORS = {
-  SEAFLOOR: "#3d5a4a",        // 海底：海藻や泥を帯びた緑灰色
+  SEAFLOOR: "#635f50",        // 海底：明るい砂。青みは水が付ける
   AMBIENT_LIGHT: "#3a4e5e",   // 低彩度の青灰色（影に青みが出すぎない）
   SIDE_LIGHT1: "#2a7ba8",     // 水中サイドライト
   SIDE_LIGHT2: "#0c3a52",     // 深部サイドライト
@@ -1886,11 +1890,7 @@ ${OCEAN_SURFACE_GLSL}`
 float backdropDistance = length(backdropToEye);
 vec3 backdropRay = backdropToEye / max(backdropDistance, 1e-5);
 vec3 backdrop = underwaterVeil(backdropRay, cameraPosition.y, backdropDistance);
-// 水面の波は媒質が決めた色の明度だけを動かす。
-gl_FragColor = vec4(
-  backdrop * clamp(1.0 + oceanSurfaceVariation(backdropRay), 0.78, 1.5),
-  1.0
-);`
+gl_FragColor = vec4(oceanBackdrop(backdrop, backdropRay), 1.0);`
       );
   };
   material.customProgramCacheKey = () => 'ocean-backdrop';
@@ -1908,8 +1908,6 @@ function createFadeOutGroundMaterial() {
 
   const material = new THREE.MeshStandardMaterial({
     color: toHex(OCEAN_COLORS.SEAFLOOR),
-    emissive: new THREE.Color('#1a2e22'), // フォグ内でも潰れないよう微弱な自発光
-    emissiveIntensity: 0.4,
     transparent: true,
     alphaMap,
     // 半透明面を単一値のdepth bufferへ渡すと、alphaに関係なくPlane全体が
@@ -1929,7 +1927,12 @@ function createFadeOutGroundMaterial() {
  * 不透明物と同じ媒質をマテリアル側で適用する。
  */
 function applyUnderwaterMediumToGroundMaterial(material, config) {
-  const uniforms = createUnderwaterMediumUniforms(config);
+  sandTexture = createSandTexture(renderer, useLowSpecPreset);
+  const uniforms = {
+    ...createUnderwaterMediumUniforms(config),
+    ...oceanSurface.uniforms,
+    uSand: { value: sandTexture.texture },
+  };
   material.userData.underwaterMediumUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -1949,7 +1952,19 @@ function applyUnderwaterMediumToGroundMaterial(material, config) {
         '#include <common>',
         `#include <common>
 varying vec3 vGroundWorldPosition;
-${UNDERWATER_MEDIUM_GLSL}`
+${UNDERWATER_MEDIUM_GLSL}
+${SEABED_GLSL}`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+Seabed seabed = seabedAt(vGroundWorldPosition.xz);
+diffuseColor.rgb *= seabed.shade;`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+normal = normalize((viewMatrix * vec4(-seabed.slope.x, 1.0, -seabed.slope.y, 0.0)).xyz);`
       )
       .replace(
         '#include <opaque_fragment>',
@@ -1964,7 +1979,7 @@ gl_FragColor.rgb = underwaterMedium(
 );`
       );
   };
-  material.customProgramCacheKey = () => 'ground-underwater-medium-v2';
+  material.customProgramCacheKey = () => 'seabed';
   material.needsUpdate = true;
 }
 
@@ -2792,7 +2807,7 @@ function animate(frameTimeMs) {
   instancedMeshHigh = meshes.high;
   instancedMeshLow = meshes.low;
   const submitRender = () => {
-    if (oceanSphere?.visible) oceanSurface.renderWaves(renderer, shaderTime);
+    oceanSurface?.renderWaves(renderer, shaderTime);
     if (fogPipeline?.isReady()) {
       fogPipeline.updateCameraUniforms(camera);
       fogPipeline.render(deltaTime);
