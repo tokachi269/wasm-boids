@@ -141,32 +141,45 @@ export const DEFAULT_TUNING = {
 };
 
 // 群れの形。動きのルールは共通で、係数だけを変える。
-// species を主役（最初の種）へ上書きする。
-const BASE_SCHOOL = {
-  cohesion: 0.5,
-  separation: 2,
-  separationRange: 0.25,
-  alignment: 12,
-  maxSpeed: 0.35,
-  schoolCohesion: 2,
-};
+// 捕食者以外の全魚種へ、それぞれの既定値に対する倍率として掛ける。
+const SHAPED_KEYS = [
+  "cohesion",
+  "separation",
+  "separationRange",
+  "alignment",
+  "maxSpeed",
+  "schoolCohesion",
+];
 export const SCHOOL_SHAPES = {
-  school: { label: "標準", species: BASE_SCHOOL },
-  flow: { label: "流れる群れ", species: { ...BASE_SCHOOL, schoolCohesion: 1 } },
+  school: { label: "標準", scale: {} },
+  flow: { label: "流れる群れ", scale: { schoolCohesion: 0.5 } },
   ball: {
     label: "密な玉",
-    species: { ...BASE_SCHOOL, separation: 3, alignment: 6, schoolCohesion: 12 },
+    scale: { separation: 1.5, alignment: 0.5, schoolCohesion: 6 },
   },
   shoal: {
     label: "ゆるい群れ",
-    species: {
-      ...BASE_SCHOOL,
-      cohesion: 0.1,
-      separation: 3,
-      separationRange: 0.8,
-      alignment: 0.6,
-      maxSpeed: 0.2,
-      schoolCohesion: 2.5,
+    scale: {
+      cohesion: 0.2,
+      separation: 1.5,
+      separationRange: 3.2,
+      alignment: 0.05,
+      maxSpeed: 0.57,
+      schoolCohesion: 1.25,
     },
   },
 };
+
+// その魚種に掛ける係数。既定にない魚種は主役の値を基準にする。
+export function shapedParams(species, shape) {
+  if (species.isPredator) return {};
+  const base =
+    DEFAULT_SPECIES.find((entry) => entry.species === species.species) ??
+    DEFAULT_SPECIES[0];
+  return Object.fromEntries(
+    SHAPED_KEYS.map((key) => [
+      key,
+      Number((base[key] * (shape.scale[key] ?? 1)).toPrecision(3)),
+    ]),
+  );
+}

@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bodyLengths, DEFAULT_SPECIES, DEFAULT_TUNING, SCHOOL_SHAPES } from '../src/state/flockDefaults.mjs';
+import { bodyLengths, DEFAULT_SPECIES, DEFAULT_TUNING, SCHOOL_SHAPES, shapedParams } from '../src/state/flockDefaults.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const executable = path.join(root, 'build-native', 'behavior_evaluation.exe');
@@ -27,7 +27,11 @@ for (const argument of process.argv.slice(2)) {
     if (name === 'shape') {
       const shape = SCHOOL_SHAPES[value];
       if (!shape) throw new Error(`不明な形: ${value}`);
-      for (const [field, v] of Object.entries(shape.species)) overrides[`species0.${field}`] = v;
+      DEFAULT_SPECIES.forEach((species, index) => {
+        for (const [field, v] of Object.entries(shapedParams(species, shape))) {
+          overrides[`species${index}.${field}`] = v;
+        }
+      });
       continue;
     }
     if (!(name in options) || !Number.isFinite(Number(value))) {

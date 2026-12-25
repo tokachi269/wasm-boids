@@ -13,7 +13,7 @@
             />
           </div>
           <div class="school-shapes">
-            <span>群れの形</span>
+            <span>群れの形（全魚種）</span>
             <button
               v-for="(shape, key) in SCHOOL_SHAPES"
               :key="key"
@@ -334,7 +334,7 @@ import {
   OceanSurface,
 } from "./rendering/OceanBackdrop.js";
 import { SEABED_GLSL, createSandTexture } from "./rendering/Seabed.js";
-import { DEFAULT_SPECIES, DEFAULT_TUNING, SCHOOL_SHAPES } from "./state/flockDefaults.mjs";
+import { DEFAULT_SPECIES, DEFAULT_TUNING, SCHOOL_SHAPES, shapedParams } from "./state/flockDefaults.mjs";
 import { ParticleField } from "./rendering/ParticleField.js";
 import {
   UNDERWATER_MEDIUM_GLSL,
@@ -556,7 +556,7 @@ function updateSystemSettings(newValues) {
 
 // 群れの形を切り替える。係数だけを変えるので、泳いでいる群れがそのまま変形する。
 function applySchoolShape(shape) {
-  Object.assign(settings.find((entry) => !entry.isPredator) ?? {}, shape.species);
+  settings.forEach((entry) => Object.assign(entry, shapedParams(entry, shape)));
 }
 
 // wasm 側へ現在のシミュレーション調整パラメータを送信する。
