@@ -8,25 +8,6 @@ const wasmJsUrl = `${wasmPublicBase}/wasm_boids.js`;
 const wasmBinaryUrl = `${wasmPublicBase}/wasm_boids.wasm`;
 const controlledIsolationReloadKey = 'wasmBoidsControlledIsolationReloadAttempted';
 
-function waitForServiceWorkerController() {
-    if (navigator.serviceWorker.controller) {
-        return Promise.resolve();
-    }
-
-    return new Promise((resolve, reject) => {
-        const timeoutId = window.setTimeout(() => {
-            navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
-            reject(new Error('The COOP/COEP service worker did not take control of the page.'));
-        }, 10000);
-        const onControllerChange = () => {
-            window.clearTimeout(timeoutId);
-            navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
-            resolve();
-        };
-        navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
-    });
-}
-
 async function ensureCrossOriginIsolation() {
     if (window.crossOriginIsolated) {
         window.sessionStorage.removeItem(controlledIsolationReloadKey);
@@ -41,13 +22,13 @@ async function ensureCrossOriginIsolation() {
     if (!registration.active) {
         throw new Error('The COOP/COEP service worker did not become active.');
     }
-    await waitForServiceWorkerController();
 
     if (window.sessionStorage.getItem(controlledIsolationReloadKey)) {
         window.sessionStorage.removeItem(controlledIsolationReloadKey);
         throw new Error('Cross-origin isolation was not established after a controlled reload.');
     }
 
+    // 有効になった Service Worker は、次に読み込むページから必ず効く。
     window.sessionStorage.setItem(controlledIsolationReloadKey, '1');
     window.location.reload();
     return false;
