@@ -1431,33 +1431,44 @@ void BoidSimulation::initializeBoids(
   std::fill(buf.orientationsWrite.begin(), buf.orientationsWrite.end(), glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
 
   // 各種族の個体を生成
-  // 中央の球の中に散らし、種ごとに同じ向きへ泳がせて始める (Ito & Uchida 2022 の初期条件)。
-  // 向きがばらばらだと、近くどうしで揃った塊が別々の方向へ進み、群れが一度大きく広がる。
   int offset = 0;
   randomEngine_.seed(randomSeed_);
-  std::uniform_real_distribution<float> unit(-1.0f, 1.0f);
-  const float startRadius = posRange * 1.24f; // 一辺 2 * posRange の立方体と同じ体積
-  const auto pointInBall = [&] {
-    glm::vec3 point;
-    do {
-      point = glm::vec3(unit(randomEngine_), unit(randomEngine_), unit(randomEngine_));
-    } while (glm::length2(point) > 1.0f);
-    return point;
-  };
+  std::uniform_real_distribution<float> posDist(-posRange, posRange);
+  std::uniform_real_distribution<float> velDist(-velRange, velRange);
 
   for (size_t speciesId = 0; speciesId < globalSpeciesParams.size();
        ++speciesId) {
     const auto &species = globalSpeciesParams[speciesId];
-    glm::vec3 heading = pointInBall();
-    heading.y *= 0.2f; // 魚はほぼ水平に泳ぐ
-    heading = glm::normalize(heading + glm::vec3(1e-4f, 0.0f, 0.0f));
+
+    // 初期化時に乱数で速度を与えると、有限個サンプルの偏りで
+    // 種ごとの平均速度（重心ドリフト）が残ることがある。
+    // alignment と minSpeed の組み合わせでその偏りが増幅されると、
+    // 「全員が同じ方向に向かって遠くへ行く」挙動になりやすい。
+    // ここでは種ごとに平均速度を引いて、並進だけを打ち消しておく。
+    glm::vec3 speciesVelocitySum(0.0f);
+    const int speciesBegin = offset;
+
     for (int i = 0; i < species.count; ++i) {
-      buf.positions[offset] = pointInBall() * startRadius;
-      buf.velocities[offset] =
-          heading * species.maxSpeed + pointInBall() * velRange;
+      buf.positions[offset] =
+        glm::vec3(posDist(randomEngine_), posDist(randomEngine_), posDist(randomEngine_));
+      const glm::vec3 v =
+        glm::vec3(velDist(randomEngine_), velDist(randomEngine_), velDist(randomEngine_));
+      buf.velocities[offset] = v;
+      speciesVelocitySum += v;
       buf.ids[offset] = offset;
       buf.speciesIds[offset] = speciesId;
       ++offset;
+    }
+
+    const int speciesCount = species.count;
+    if (speciesCount > 0) {
+      const glm::vec3 meanVelocity = speciesVelocitySum / float(speciesCount);
+      for (int i = 0; i < speciesCount; ++i) {
+        // 向きは乱数のまま、速さだけ最初から巡航速度にする。
+        glm::vec3 &velocity = buf.velocities[speciesBegin + i];
+        velocity -= meanVelocity;
+        velocity *= species.maxSpeed / glm::max(glm::length(velocity), 1e-6f);
+      }
     }
   }
 
