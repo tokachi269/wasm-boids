@@ -13,6 +13,8 @@ const SIMULATION_CLOCK = 5; // シミュレーション内部の時計は実時�
 // 尾を1回振って進む距離 (体長)。魚はほぼ一定で、速く泳ぐときは振る回数を増やす。
 const BODY_LENGTHS_PER_BEAT = 1;
 const TAIL_AMPLITUDE = 0.1; // 巡航中の尾の振れ幅 (体長)
+// 惰性で進むときに遅くなる速さ (1/秒)。boid_unit.cpp の kWaterDrag を実時間に直した値。
+const WATER_DRAG = 0.5;
 // 体が泳いだ道筋に沿って曲がる割合。残りは横滑りになる。
 const TURN_FOLLOW = 0.6;
 // 泳ぎ方。体のどこから波打つか (大きいほど尾の近くだけ)、体に乗る波の数、曲がれる限度 (頭から尾まで、rad)
@@ -59,8 +61,8 @@ vec4 spineAt(float z) {
 }`;
 // GPU へ送る1匹分の並び: 位置(3) 尾の位相(1) 向き(4) 振れ幅・曲がり・種番号・個体差(4)
 const INSTANCE_STRIDE = 12;
-// 次のフレームまで覚えておく1匹分の並び: 速度(3) 曲がり(1) 尾の位相(1) 描いた組(1、0=未設定 1=近 2=遠)
-const MEMORY_STRIDE = 6;
+// 次のフレームまで覚えておく1匹分の並び: 速度(3) 曲がり(1) 尾の位相(1) 描いた組(1、0=未設定 1=近 2=遠) 推力(1)
+const MEMORY_STRIDE = 7;
 
 /**
  * Boid のインスタンシング描画管理クラス。
@@ -230,6 +232,7 @@ export class BoidInstancing {
     const swimDt = Math.min(Math.max(this.swimTime - this.previousSwimTime, 0), 0.1);
     this.previousSwimTime = this.swimTime;
     const phaseStep = (swimDt * FULL_TURN) / BODY_LENGTHS_PER_BEAT;
+    const thrustBlend = 1 - Math.exp(-swimDt * 12);
     const turnBlend = 1 - Math.exp(-swimDt * 10);
     const maxTurn = 6 * swimDt; // 1フレームで曲げに使う向きの変化の上限 (rad)
     const inverseDt = swimDt > 0 ? 1 / swimDt : 0;
@@ -277,9 +280,18 @@ export class BoidInstancing {
         bend = (TURN_FOLLOW * turn) / Math.max(pace, 0.5);
         if (bend > motion.flexibility) bend = motion.flexibility;
         else if (bend < -motion.flexibility) bend = -motion.flexibility;
-        amplitude = TAIL_AMPLITUDE * (0.5 + 0.5 * Math.min(speed * motion.effort, 1.6));
+        // 尾が生む推力は、加速と水の抵抗に打ち勝つ分の合計。1で巡航を保つ強さ、0なら惰性。
+        // 推力は尾の振れ幅の2乗にほぼ比例するので、平方根で振れ幅へ戻す。
+        const acceleration = (speed - Math.sqrt(oldX * oldX + oldY * oldY + oldZ * oldZ)) * inverseDt;
+        let thrust = (acceleration / WATER_DRAG + speed) * motion.effort;
+        if (thrust < 0) thrust = 0;
+        else if (thrust > 4) thrust = 4;
+        thrust = memory[m + 6] + (thrust - memory[m + 6]) * thrustBlend;
+        memory[m + 6] = thrust;
+        const stroke = Math.sqrt(thrust);
+        amplitude = TAIL_AMPLITUDE * Math.min(stroke, 1.4);
         // 速いほど速く尾を振る。位相を積算し、速度が変わっても尾の位置を飛ばさない。
-        const phase = memory[m + 4] + phaseStep * (pace + 0.2);
+        const phase = memory[m + 4] + phaseStep * (pace + 0.2) * Math.min(0.2 + stroke, 1);
         memory[m + 4] = phase < FULL_TURN ? phase : phase % FULL_TURN;
       }
       memory[m] = vx;
