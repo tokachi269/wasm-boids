@@ -355,9 +355,17 @@ struct SchoolMassCell {
   float weight;
   glm::vec3 center;
 };
-static std::vector<SchoolMassCell> schoolMassCells;
+// 葉ごとに走査するので、ある種から見た仲間と避ける相手をあらかじめ分けておく。
+struct VisibleSchoolMass {
+  std::vector<SchoolMassCell> own;
+  std::vector<SchoolMassCell> avoided;
+};
+static std::vector<VisibleSchoolMass> visibleSchoolMass; // 添字は種
 
-static void collectSchoolMass(const std::vector<SpatialGroup> &groups) {
+static void
+collectSchoolMass(const std::vector<SpatialGroup> &groups,
+                  const std::vector<SpeciesParams> &speciesParams) {
+  static std::vector<SchoolMassCell> schoolMassCells;
   static std::unordered_map<uint64_t, std::size_t> cellIndices;
   constexpr float kCellSize = 1.0f;
   schoolMassCells.clear();
@@ -380,6 +388,22 @@ static void collectSchoolMass(const std::vector<SpatialGroup> &groups) {
     mass.weight += count;
     mass.center += (group.center - mass.center) * (count / mass.weight);
   }
+
+  visibleSchoolMass.resize(speciesParams.size());
+  for (std::size_t sid = 0; sid < visibleSchoolMass.size(); ++sid) {
+    VisibleSchoolMass &visible = visibleSchoolMass[sid];
+    visible.own.clear();
+    visible.avoided.clear();
+    for (const SchoolMassCell &mass : schoolMassCells) {
+      if (mass.speciesId == static_cast<int>(sid)) {
+        visible.own.push_back(mass);
+      } else if (!speciesParams[sid].isPredator &&
+                 !speciesParams[mass.speciesId].isPredator) {
+        // 捕食者との関係は脅威と追跡で扱う。
+        visible.avoided.push_back(mass);
+      }
+    }
+  }
 }
 
 // 捕食者を恐れない大きさの種は襲われない。
@@ -394,25 +418,20 @@ struct Companions {
   glm::vec3 avoidance; // 別の種のまとまりから離れる向き (長さ 0〜1)
 };
 
-static Companions
-lookAround(const SpatialGroup &group, float nearRange, float sightRange,
-           const std::vector<SpeciesParams> &speciesParams) {
+// 重心は centerNeededBeyond より原点から離れ得るときだけ求める。
+static Companions lookAround(const SpatialGroup &group, float nearRange,
+                             float sightRange, float centerNeededBeyond) {
   constexpr float kOtherSpeciesRange = 2.5f;
   constexpr float kFewCompanions = 30.0f;
+  const VisibleSchoolMass &visible = visibleSchoolMass[group.speciesId];
   glm::vec3 avoidance(0.0f);
-  float ownWeight = 0.0f;
-  for (const SchoolMassCell &mass : schoolMassCells) {
+  for (const SchoolMassCell &mass : visible.avoided) {
     const float distanceSq = glm::distance2(mass.center, group.center);
-    if (mass.speciesId == group.speciesId) {
-      if (distanceSq < nearRange * nearRange) ownWeight += mass.weight;
-      continue;
-    }
-    // 捕食者との関係は脅威と追跡で扱う。少ない側ほど大きく譲る。
     if (distanceSq >= kOtherSpeciesRange * kOtherSpeciesRange ||
-        distanceSq < 1e-6f || speciesParams[mass.speciesId].isPredator ||
-        speciesParams[group.speciesId].isPredator) {
+        distanceSq < 1e-6f) {
       continue;
     }
+    // 少ない側ほど大きく譲る。
     const float distance = glm::sqrt(distanceSq);
     const float yielding =
         mass.weight / (mass.weight + static_cast<float>(group.count));
@@ -423,13 +442,25 @@ lookAround(const SpatialGroup &group, float nearRange, float sightRange,
   if (avoidanceLength > 1.0f) avoidance /= avoidanceLength;
 
   // はぐれて仲間がほとんど見えない魚だけ、遠くまで探す。
+  float ownWeight = 0.0f;
+  for (const SchoolMassCell &mass : visible.own) {
+    if (glm::distance2(mass.center, group.center) < nearRange * nearRange) {
+      ownWeight += mass.weight;
+      if (ownWeight >= kFewCompanions) break;
+    }
+  }
   const bool lost = ownWeight < kFewCompanions;
   const float range = lost ? glm::max(sightRange, nearRange) : nearRange;
+  // 重心は見える範囲の外へは出ない。端数の分だけ余裕を持たせる。
+  constexpr float kRoundingMargin = 0.01f;
+  if (!lost && glm::length(group.center) + range + kRoundingMargin <=
+                   centerNeededBeyond) {
+    return {glm::vec3(0.0f), group.center, avoidance};
+  }
   glm::vec3 direction(0.0f);
   glm::vec3 offsets(0.0f);
   float weightSum = 0.0f;
-  for (const SchoolMassCell &mass : schoolMassCells) {
-    if (mass.speciesId != group.speciesId) continue;
+  for (const SchoolMassCell &mass : visible.own) {
     const glm::vec3 offset = mass.center - group.center;
     const float distance = glm::length(offset);
     if (distance >= range) continue;
@@ -1260,7 +1291,7 @@ void BoidUnit::updateRecursive(float dt, bool updateInteraction,
     });
     // 旧leaf列挙のLIFO順に合わせ、空間順の処理順序を維持する。
     std::reverse(interactionGroups.begin(), interactionGroups.end());
-    collectSchoolMass(interactionGroups);
+    collectSchoolMass(interactionGroups, globalSpeciesParams);
     runParallelRanges(interactionGroups.size(), 0,
                       [&](std::size_t begin, std::size_t end) {
 #ifdef BOIDS_INTERACTION_DIAGNOSTICS
@@ -1453,9 +1484,10 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
       glm::max(leafParams.cohesion, 0.0f);
   const float leafTau = leafParams.tau;
   const SimulationTuningParams &tuning = gSimulationTuning;
-  const Companions companions =
-      lookAround(group, leafCohesionRange, tuning.schoolSightRange,
-                 globalSpeciesParams);
+  const Companions companions = lookAround(
+      group, leafCohesionRange, tuning.schoolSightRange,
+      tuning.softBoundaryRadius > 0.0f ? tuning.softBoundaryStart
+                                       : std::numeric_limits<float>::max());
   const glm::vec3 seenSchoolCenter = companions.center;
   // 遊泳域の端では、個体ごとではなく見えている仲間のまとまりごとに向きを変える。
   glm::vec3 boundarySteer(0.0f);
