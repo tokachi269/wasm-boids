@@ -1,7 +1,6 @@
 // 群れの挙動を数値で採点し、必要なら自動で調整値を探索する。
 //   node scripts/evaluate-behavior.mjs                      既定値を採点
 //   node scripts/evaluate-behavior.mjs species0.alignment=4 一部だけ変えて採点
-//   node scripts/evaluate-behavior.mjs --shape=flow          群れの形を選んで採点
 //   node scripts/evaluate-behavior.mjs --tune=5 species0.alignment species0.cohesion
 //                                                           指定項目を5世代探索
 import { execFile } from 'node:child_process';
@@ -9,7 +8,7 @@ import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { bodyLengths, DEFAULT_SPECIES, DEFAULT_TUNING, SCHOOL_SHAPES, shapedParams } from '../src/state/flockDefaults.mjs';
+import { bodyLengths, DEFAULT_SPECIES, DEFAULT_TUNING } from '../src/state/flockDefaults.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const executable = path.join(root, 'build-native', 'behavior_evaluation.exe');
@@ -24,16 +23,6 @@ for (const argument of process.argv.slice(2)) {
   const [key, value] = argument.split('=');
   if (key.startsWith('--')) {
     const name = key.slice(2);
-    if (name === 'shape') {
-      const shape = SCHOOL_SHAPES[value];
-      if (!shape) throw new Error(`不明な形: ${value}`);
-      DEFAULT_SPECIES.forEach((species, index) => {
-        for (const [field, v] of Object.entries(shapedParams(species, shape))) {
-          overrides[`species${index}.${field}`] = v;
-        }
-      });
-      continue;
-    }
     if (!(name in options) || !Number.isFinite(Number(value))) {
       throw new Error(`不明なオプション: ${argument}`);
     }

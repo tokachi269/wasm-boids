@@ -12,15 +12,6 @@
               @remove="removeSpecies(i)"
             />
           </div>
-          <div class="school-shapes">
-            <span>群れの形（全魚種）</span>
-            <button
-              v-for="(shape, key) in SCHOOL_SHAPES"
-              :key="key"
-              type="button"
-              @click="applySchoolShape(shape)"
-            >{{ shape.label }}</button>
-          </div>
           <button class="add-species-button" @click="addSpecies">
             種族を追加
           </button>
@@ -334,7 +325,7 @@ import {
   OceanSurface,
 } from "./rendering/OceanBackdrop.js";
 import { SEABED_GLSL, createSandTexture } from "./rendering/Seabed.js";
-import { DEFAULT_SPECIES, DEFAULT_TUNING, SCHOOL_SHAPES, shapedParams } from "./state/flockDefaults.mjs";
+import { DEFAULT_SPECIES, DEFAULT_TUNING } from "./state/flockDefaults.mjs";
 import { ParticleField } from "./rendering/ParticleField.js";
 import {
   UNDERWATER_MEDIUM_GLSL,
@@ -552,11 +543,6 @@ function updateSystemSettings(newValues) {
   const payload = sanitizeTuningParams(newValues);
   syncSystemSettings(payload);
   return payload;
-}
-
-// 群れの形を切り替える。係数だけを変えるので、泳いでいる群れがそのまま変形する。
-function applySchoolShape(shape) {
-  settings.forEach((entry) => Object.assign(entry, shapedParams(entry, shape)));
 }
 
 // wasm 側へ現在のシミュレーション調整パラメータを送信する。
@@ -3437,14 +3423,6 @@ watch([showUnitSpheres, showUnitLines], ([newSpheres, newLines]) => {
 .behavior-inspector-controls .value-input {
   width: 72px;
   margin-left: 6px;
-}
-
-.school-shapes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4em;
-  margin-bottom: 1em;
 }
 
 .add-species-button {
