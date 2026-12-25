@@ -129,6 +129,19 @@ inline float swimNoise(uint32_t stableId, uint32_t channel, float time) {
   return (glm::mix(from, to, t * t * (3.0f - 2.0f * t)) - 0.5f) * 4.0f;
 }
 
+// 尾を振って加速している間なら true。残りの時間は惰性で進む。
+// 間隔は個体ごとに違い、振っている長さも毎回変わる。
+inline bool isTailBeating(uint32_t stableId, float bodyLength, float time) {
+  const uint32_t key = stableId * 1597334677u;
+  // 大きい魚ほど間隔が長い（実時間の秒）。イワシの大きさで約1.2秒。
+  const float interval = 1.7f * glm::sqrt(glm::max(bodyLength, 0.05f)) *
+                         (0.75f + 0.5f * fastHash01(key));
+  const float shifted = time / interval + fastHash01(key + 1u);
+  const float step = std::floor(shifted);
+  const uint32_t index = static_cast<uint32_t>(step);
+  return shifted - step < 0.2f + 0.3f * fastHash01(key ^ (index * 747796405u));
+}
+
 // 1 - exp(-rate * dt) の軽量近似。dt が大きくても 1 を超えない。
 inline float blendForRate(float rate, float dt) {
   const float amount = rate * dt;
@@ -664,6 +677,7 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
     float targetSpeed = params.maxSpeed;
     float speedLimit = params.maxSpeed;
     float speedRate = params.lambda;
+    bool coasting = false;
     if (isPredator) {
       if (predatorOnBreak) {
         targetSpeed *= kPredatorRestSpeedScale;
@@ -676,8 +690,23 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
           glm::clamp(glm::dot(acceleration, oldDir) * 0.6f, -0.6f, 0.6f);
       const float calmSpeed = params.maxSpeed * (0.75f + 0.3f * individual) *
                               (1.0f + along);
+      // 尾を振って加速し、そのあと水の抵抗で遅くなりながら惰性で進む。
+      float strokeSpeed = calmSpeed;
+      const float glide = params.glide * (1.0f - threat);
+      if (glide > 0.0f) {
+        coasting = !isTailBeating(static_cast<uint32_t>(stableId),
+                                  params.bodyTailLength - params.bodyHeadLength,
+                                  simulation.getSimulationTimeSeconds());
+        strokeSpeed *= coasting ? 1.0f - glide : 1.0f + glide;
+        // 仲間に近づきすぎたときは、惰性に任せずひれで止まる。
+        if (coasting && oldSpeed > strokeSpeed &&
+            oldSpeed < calmSpeed * (1.0f + glide) * 1.05f) {
+          constexpr float kWaterDrag = 0.1f; // 惰性で遅くなる速さ (1/sim sec)
+          speedRate = kWaterDrag * oldSpeed / glm::max(oldSpeed - strokeSpeed, 1e-4f);
+        }
+      }
       speedLimit = params.maxSpeed * glm::max(tuning.escapeSpeedScale, 1.0f);
-      targetSpeed = glm::mix(calmSpeed, speedLimit, threat);
+      targetSpeed = glm::mix(strokeSpeed, speedLimit, threat);
       if (targetSpeed > oldSpeed) {
         speedRate = glm::mix(params.lambda, 5.0f, threat);
       }
@@ -715,7 +744,9 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
           safeNormalizeOr(glm::vec3(oldDir.z, 0.0f, -oldDir.x), glm::vec3(0.0f));
       targetSpin += (glm::vec3(0.0f, swimNoise(id, 0u, time), 0.0f) +
                      side * (0.3f * swimNoise(id, 1u, time))) *
-                    (params.wander * (1.0f - threat));
+                    (params.wander * (1.0f - threat) *
+                     // 向きを変えるのは、主に尾を振っている間。
+                     (params.glide > 0.0f ? (coasting ? 0.4f : 2.2f) : 1.0f));
     }
     const float torque = params.torqueStrength * (1.0f + 3.0f * threat);
     spin += (targetSpin - spin) * blendForRate(torque, dt);

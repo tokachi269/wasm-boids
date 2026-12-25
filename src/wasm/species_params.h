@@ -32,5 +32,7 @@ struct SpeciesParams {
   float schoolSize = 100000.0f;
   // 自分から向きを変えるゆらぎの大きさ。旋回角速度の標準偏差 (rad/sim sec)。
   float wander = 0.0f;
+  // 尾を振って加速し、惰性で進む緩急の幅。巡航の速さに対する割合で、0なら休まず尾を振る。
+  float glide = 0.0f;
   bool isPredator = false; // この種が捕食者かどうか
 };

@@ -125,6 +125,7 @@ value_object<SpeciesParams>("SpeciesParams")
     .field("schoolCohesion", &SpeciesParams::schoolCohesion)
     .field("schoolSize", &SpeciesParams::schoolSize)
     .field("wander", &SpeciesParams::wander)
+    .field("glide", &SpeciesParams::glide)
     .field("isPredator", &SpeciesParams::isPredator);
 
 value_object<SimulationTuningParams>("SimulationTuningParams")

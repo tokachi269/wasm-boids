@@ -129,6 +129,12 @@
         </div>
 
         <div class="setting-row">
+          <label :title="settingHelp.glide">惰性の緩急<br />(Glide):</label>
+          <input type="range" v-model.number="settings.glide" min="0" max="0.6" step="0.01" :title="settingHelp.glide" />
+          <input class="value-input" type="number" v-model.number="settings.glide" min="0" step="0.01" :title="settingHelp.glide" />
+        </div>
+
+        <div class="setting-row">
           <label :title="settingHelp.schoolSize">集まりたい数<br />(School Size):</label>
           <input class="value-input" type="number" v-model.number="settings.schoolSize" min="1" step="1" :title="settingHelp.schoolSize" />
         </div>
@@ -233,6 +239,7 @@ const settingHelp = {
   schoolCohesion: '群れの端にいる魚が内側へ向く強さ。大きいほど密な玉になり、小さいほどほどけやすい。',
   schoolSize: '周りにこの数の仲間が見えると、それ以上は集まろうとしない。小さいほど小さな群れに分かれ、1でほぼ単独になる。',
   wander: '仲間の影響とは別に、自分から向きを変え続ける大きさ。0にするとまっすぐ進みやすい。',
+  glide: '尾を振って加速し、惰性で進む緩急の幅。0にすると休まず尾を振り続ける。',
   maxSpeed: '平常時に泳ぐ速さの目安。逃避時はこの値に「逃避速度倍率」を掛けた速さまで上がる。',
   maxTurnAngle: '平常時に曲がる速さの上限。泳ぐ速さには影響されない。驚いたときは自動で最大5倍まで上がる。',
   maxNeighbors: '近傍として見る最大数。小さいと局所的、大きいと全体的な動きになる。',

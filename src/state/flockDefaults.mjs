@@ -44,6 +44,7 @@ const SIDE_SCHOOL = {
   predatorAlertRadius: 2,
   schoolCohesion: 6,
   wander: 0.1,
+  glide: 0.25,
   isPredator: false,
   bodyTint: "#ffffff",
 };
@@ -70,6 +71,7 @@ export const DEFAULT_SPECIES = [
     schoolCohesion: 2, // 群れの端にいる魚が内側へ向く強さ
     schoolSize: 100000, // 周りにこの数の仲間が見えれば、それ以上は集まろうとしない
     wander: 0, // 自分から向きを変えるゆらぎの大きさ
+    glide: 0.2, // 尾を振って加速し、惰性で進む緩急の幅
     isPredator: false,
     speciesId: 0,
     model: "sardine",
@@ -97,6 +99,7 @@ export const DEFAULT_SPECIES = [
     speciesId: 2,
     model: "saba",
     bodyScale: 1.7,
+    glide: 0.1,
   },
   {
     ...SIDE_SCHOOL,
@@ -108,6 +111,7 @@ export const DEFAULT_SPECIES = [
     speciesId: 3,
     model: "kamasu",
     bodyScale: 1.7,
+    glide: 0.3,
   },
   {
     ...SIDE_SCHOOL,
@@ -121,6 +125,7 @@ export const DEFAULT_SPECIES = [
     model: "isaki",
     bodyScale: 1.6,
     wander: 0.13,
+    glide: 0.3,
   },
   {
     ...SIDE_SCHOOL,
@@ -135,6 +140,7 @@ export const DEFAULT_SPECIES = [
     speciesId: 5,
     model: "katsuo",
     bodyScale: 2.3,
+    glide: 0, // 休まず泳ぎ続ける
   },
   {
     ...SIDE_SCHOOL,
@@ -150,6 +156,7 @@ export const DEFAULT_SPECIES = [
     model: "madai",
     bodyScale: 2.1,
     wander: 0.14,
+    glide: 0.35,
   },
   {
     ...SIDE_SCHOOL,
@@ -167,6 +174,7 @@ export const DEFAULT_SPECIES = [
     speciesId: 7,
     model: "kanpachi",
     bodyScale: 2.3,
+    glide: 0.12,
   },
   {
     species: "Predator",
@@ -189,6 +197,7 @@ export const DEFAULT_SPECIES = [
     schoolCohesion: 0,
     schoolSize: 1,
     wander: 0,
+    glide: 0,
     isPredator: true, // 捕食者フラグ
     speciesId: 8,
     model: "buri",
