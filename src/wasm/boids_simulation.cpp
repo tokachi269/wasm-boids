@@ -1049,7 +1049,7 @@ void BoidSimulation::update(float dt) {
     updateSpeciesEnvelopes();
   }
 
-  startleRandomBoid();
+  spreadStartle();
 
   // 木構造全体を再帰的に更新
   const auto updateRecursiveStart = PhaseClock::now();
@@ -1186,25 +1186,48 @@ void BoidSimulation::update(float dt) {
 
 }
 
-// 捕食者がいなくても、ときどき1匹が驚く。警戒は近傍へ伝わり、群れに波を作る。
-void BoidSimulation::startleRandomBoid() {
+// 捕食者がいなくても、ときどき1匹が驚く。隣の反転を見た魚が次々に反応し、
+// 驚きは泳ぐ速さよりずっと速く広がるので、周囲の一帯がほぼ同時に向きを変える。
+void BoidSimulation::spreadStartle() {
   const float interval = gSimulationTuning.startleInterval;
   if (!(interval > 0.0f) || gSimulationTuning.maxEscapeWeight <= 0.0f ||
-      buf.positions.empty() || simulationTimeSeconds_ < nextStartleSeconds_) {
+      buf.positions.empty()) {
+    startle_.reach = 0.0f;
     return;
   }
-  std::uniform_real_distribution<float> unit(-1.0f, 1.0f);
-  nextStartleSeconds_ =
-      simulationTimeSeconds_ + interval * (1.0f + 0.6f * unit(startleRandom_));
-  std::uniform_int_distribution<std::size_t> pick(0, buf.positions.size() - 1);
-  const std::size_t index = pick(startleRandom_);
-  if (speciesParams_[buf.speciesIds[index]].isPredator) {
-    return;
+  if (simulationTimeSeconds_ >= nextStartleSeconds_) {
+    std::uniform_real_distribution<float> unit(-1.0f, 1.0f);
+    nextStartleSeconds_ = simulationTimeSeconds_ +
+                          interval * (1.0f + 0.6f * unit(startleRandom_));
+    std::uniform_int_distribution<std::size_t> pick(0, buf.positions.size() - 1);
+    const std::size_t index = pick(startleRandom_);
+    startle_.reach = 0.0f;
+    if (!speciesParams_[buf.speciesIds[index]].isPredator) {
+      const glm::vec3 direction(unit(startleRandom_), 0.4f * unit(startleRandom_),
+                                unit(startleRandom_));
+      startle_.speciesId = buf.speciesIds[index];
+      startle_.origin = buf.positions[index];
+      startle_.reach = 2.5f + 1.0f * unit(startleRandom_);
+      startle_.front = 0.0f;
+      // 最初の1匹が避けた相手のいる側。周囲の魚もそこから離れる。
+      startle_.threat = startle_.origin -
+          direction * (startle_.reach / glm::max(glm::length(direction), 1e-3f));
+    }
   }
-  const glm::vec3 direction(unit(startleRandom_), 0.4f * unit(startleRandom_),
-                            unit(startleRandom_));
-  buf.predatorThreats[index] = 1.0f;
-  buf.predatorInfluences[index] = direction;
+  if (startle_.front >= startle_.reach) return;
+  constexpr float kWaveStep = 0.3f; // 1フレームに進む距離
+  const float next = startle_.front + kWaveStep;
+  for (std::size_t i = 0; i < buf.positions.size(); ++i) {
+    if (buf.speciesIds[i] != startle_.speciesId) continue;
+    const float distance = glm::distance(buf.positions[i], startle_.origin);
+    if (distance < startle_.front || distance >= next) continue;
+    const float strength =
+        1.0f - glm::smoothstep(0.4f * startle_.reach, startle_.reach, distance);
+    buf.predatorThreats[i] = glm::max(buf.predatorThreats[i], strength);
+    buf.predatorInfluences[i] +=
+        glm::normalize(buf.positions[i] - startle_.threat + glm::vec3(1e-5f)) * strength;
+  }
+  startle_.front = next;
 }
 
 void BoidSimulation::resetPhaseTimings() {

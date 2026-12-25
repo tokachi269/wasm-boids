@@ -351,7 +351,16 @@ private:
 
     // 群れ状態の追従と寿命は simulation time で管理する。
     // tree 等の保守処理頻度は負荷に追従できるよう render frame 基準のままにする。
-    void startleRandomBoid();
+    void spreadStartle();
+    // 広がっている最中の驚き。front が reach に届いたら終わる。
+    struct Startle {
+      int speciesId = 0;
+      glm::vec3 origin{0.0f};
+      glm::vec3 threat{0.0f};
+      float front = 0.0f;
+      float reach = 0.0f;
+    };
+    Startle startle_;
   std::mt19937 startleRandom_{1u};
   float nextStartleSeconds_ = 0.0f;
   float simulationTimeSeconds_ = 0.0f;

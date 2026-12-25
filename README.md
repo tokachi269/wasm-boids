@@ -250,7 +250,7 @@ UIには、魚種ごとの挙動を決める `SpeciesParams` と、全体へ作�
 | `baseEscapeStrength` | 捕食者から離れる操舵の強さ |
 | `escapeSpeedScale` | 逃避時の速度倍率 |
 | `alarmRelay` | 脅威が近傍へ伝わる割合 |
-| `startleInterval` | 自発的な驚きの平均間隔（秒） |
+| `startleInterval` | 自発的な驚きの平均間隔（秒）。1匹から周囲の一帯へ数フレームで広がる |
 | `softBoundaryStart`, `softBoundaryRadius`, `softBoundarySteer` | 遊泳域の内側・外側の半径と、中心へ戻す強さ |
 | `schoolSightRange` | はぐれた個体が仲間を見つけられる距離 |
 
