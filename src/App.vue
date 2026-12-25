@@ -152,6 +152,11 @@
                       <input type="color" v-model="fogTuning.color" />
                       <input class="color-value-input" v-model="fogTuning.color" />
                     </div>
+                    <div class="setting-row compact-setting-row">
+                      <label for="fog-strength">フォグの強さ:</label>
+                      <input id="fog-strength" type="range" min="0" max="3" step="0.05" v-model.number="fogTuning.strength" />
+                      <input class="value-input" type="number" min="0" step="0.05" v-model.number="fogTuning.strength" aria-label="フォグの強さの数値" />
+                    </div>
                     <div class="fog-vector-group">
                       <span>消散係数 RGB</span>
                       <input v-for="axis in fogVectorAxes" :key="`extinction-${axis}`" class="vector-value-input" type="number" min="0" step="0.001" v-model.number="fogTuning.extinction[axis]" :aria-label="`消散係数 ${axis.toUpperCase()}`" />
@@ -329,6 +334,7 @@ import { DEFAULT_SPECIES, DEFAULT_TUNING } from "./state/flockDefaults.mjs";
 import { ParticleField } from "./rendering/ParticleField.js";
 import {
   UNDERWATER_MEDIUM_GLSL,
+  buildUnderwaterMediumDefaults,
   createUnderwaterMediumUniforms,
   updateUnderwaterMediumUniforms,
 } from "./rendering/UnderwaterMedium.js";
@@ -1637,7 +1643,7 @@ const OCEAN_SURFACE_LEVEL = 100; // 水面の高さ。水面の波の見え方�
 const OCEAN_DRAW_DISTANCE = 800; // 天球の半径。ここで水が終わる
 const OCEAN_COLORS = {
   SEAFLOOR: "#635f50",        // 海底：明るい砂。青みは水が付ける
-  AMBIENT_LIGHT: "#3a4e5e",   // 低彩度の青灰色（影に青みが出すぎない）
+  AMBIENT_LIGHT: "#417b9a",   // 低彩度の青灰色（影に青みが出すぎない）
   SIDE_LIGHT1: "#2a7ba8",     // 水中サイドライト
   SIDE_LIGHT2: "#0c3a52",     // 深部サイドライト
   BOTTOM_LIGHT: "#040e1a",    // 最深部の光
@@ -1649,11 +1655,7 @@ const toHex = (colorStr) => parseInt(colorStr.replace("#", "0x"), 16);
 // 海中の媒質設定。距離の指数で光が失われ、視線に沿って散乱光が積み上がる。
 // 天球もこの設定で塗るので、無限遠の色の定義はここだけになる。
 const heightFogConfig = {
-  color: new THREE.Color('#1f416d'), // 水面を水平に見たときの水の色
-  extinction: new THREE.Vector3(0.044, 0.026, 0.014), // world unit あたりの消散係数
-  verticalContrast: 0.75, // 見上げと見下ろしの明暗差（消散係数に対する比）
-  sunFalloff: new THREE.Vector3(0.004, 0.0018, 0.0007), // 深さ方向の光の減衰
-  sunGlow: 0.25, // 太陽を正面に見たときの散乱光の上乗せ
+  ...buildUnderwaterMediumDefaults(),
   surfaceLevel: OCEAN_SURFACE_LEVEL,
 };
 
@@ -1661,6 +1663,7 @@ const fogVectorAxes = ['x', 'y', 'z'];
 
 const initialFogTuning = Object.freeze({
   color: `#${heightFogConfig.color.getHexString()}`,
+  strength: 2.3,
   extinction: Object.freeze({
     x: heightFogConfig.extinction.x,
     y: heightFogConfig.extinction.y,
@@ -1712,10 +1715,17 @@ const CLEAR_MEDIUM = Object.freeze({
 
 function applyFogTuning() {
   const config = currentFogTuningConfig();
-  fogPipeline?.updateConfig(config);
+  const strength = Number(fogTuning.strength);
+  const fogConfig = {
+    ...config,
+    extinction: config.extinction.clone().multiplyScalar(
+      Number.isFinite(strength) ? Math.max(0, strength) : initialFogTuning.strength
+    ),
+  };
+  fogPipeline?.updateConfig(fogConfig);
   updateGroundUnderwaterMedium(
     groundMesh?.material,
-    debugControls.enableFogPipeline ? config : { ...config, ...CLEAR_MEDIUM },
+    debugControls.enableFogPipeline ? fogConfig : { ...fogConfig, ...CLEAR_MEDIUM },
   );
 
   // 天球は無限遠の色そのものなので、媒質を切っても素の設定で塗り続ける。
@@ -1731,10 +1741,10 @@ function resetFogTuning() {
 
 // 照明の既定値。生成時もこの値を使い、同じ意味の定数を二重に持たない。
 const initialLightingTuning = Object.freeze({
-  ambientColor: '#6486a2',
-  ambientIntensity: 0.3,
-  sunColor: '#93a9c8',
-  sunIntensity: 12.2,
+  ambientColor: '#173d4a',
+  ambientIntensity: 1,
+  sunColor: '#a3b3bd',
+  sunIntensity: 18,
   exposure: 1.6,
 });
 const lightingTuning = reactive({ ...initialLightingTuning });

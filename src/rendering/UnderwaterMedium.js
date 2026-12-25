@@ -62,7 +62,7 @@ vec3 underwaterMedium(vec3 color, vec3 ray, float viewDistance, float eyeY) {
 export function buildUnderwaterMediumDefaults() {
   return {
     // 水面を水平に見たときの水の色。上下の色はこの色から式が決める。
-    color: new THREE.Color('#1f416d'),
+    color: new THREE.Color('#1a355e'),
     // world unit あたりの消散係数。赤から先に失われる。
     extinction: new THREE.Vector3(0.044, 0.026, 0.014),
     // 見上げと見下ろしの明暗差。消散係数に対する比で、1に近いほど差が大きい。
