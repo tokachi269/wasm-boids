@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <atomic>
 #include <random>
+#include <span>
 #include "boid_unit.h"
 #include "boid.h"
 #include "species_params.h"
@@ -370,7 +371,8 @@ private:
     bool reorderStorageByLeafOrder();
     bool validateReorderedState(const SoABuffers &before) const;
     void remapTreeIndices(BoidUnit *node, const std::vector<int> &oldToNew);
-    void buildRecursive(BoidUnit *node, const std::vector<int> &indices);
+    void buildRecursive(BoidUnit *node, std::span<int> indices,
+                        std::vector<int> &scratch);
     void trySplitRecursive(BoidUnit *node);
     void collectLeaves(const BoidUnit *node, std::vector<BoidUnit *> &leaves) const;
 

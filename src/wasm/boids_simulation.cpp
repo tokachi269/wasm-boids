@@ -853,12 +853,15 @@ void BoidSimulation::build() {
   std::vector<int> indices(buf.positions.size());
   std::iota(indices.begin(), indices.end(), 0);
 
-  buildRecursive(root, indices);
+  std::vector<int> scratch;
+  buildRecursive(root, indices, scratch);
   // printTree(root, 0);
   setRenderPointersToReadBuffers();
 }
 
-void BoidSimulation::buildRecursive(BoidUnit *node, const std::vector<int> &indices) {
+// indices は子へ渡す順に並べ替えられる。scratch は再帰全体で使い回す。
+void BoidSimulation::buildRecursive(BoidUnit *node, std::span<int> indices,
+                                    std::vector<int> &scratch) {
 
   // 既存の children をクリア
   node->children.clear();
@@ -875,7 +878,7 @@ void BoidSimulation::buildRecursive(BoidUnit *node, const std::vector<int> &indi
 
   // 末端ノード（葉）の処理
   if ((int)indices.size() <= maxBoidsPerUnit) {
-    node->indices = indices;
+    node->indices.assign(indices.begin(), indices.end());
 
     // 種が 1 種類かどうかを判定
     int firstSpeciesId = buf.speciesIds[indices[0]];
@@ -941,58 +944,47 @@ void BoidSimulation::buildRecursive(BoidUnit *node, const std::vector<int> &indi
   for (int k = 0; k < 3; ++k)
     mean[k] /= indices.size();
 
+  float minVal[3] = {FLT_MAX, FLT_MAX, FLT_MAX};
+  float maxVal[3] = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
   for (int i : indices) {
     const glm::vec3 &p = buf.positions[i];
-    var[0] += (p.x - mean[0]) * (p.x - mean[0]);
-    var[1] += (p.y - mean[1]) * (p.y - mean[1]);
-    var[2] += (p.z - mean[2]) * (p.z - mean[2]);
+    for (int k = 0; k < 3; ++k) {
+      var[k] += (p[k] - mean[k]) * (p[k] - mean[k]);
+      minVal[k] = std::min(minVal[k], p[k]);
+      maxVal[k] = std::max(maxVal[k], p[k]);
+    }
   }
   int axis = (var[1] > var[0]) ? 1 : 0;
   if (var[2] > var[axis])
     axis = 2;
 
-  // 線形パーティション処理（ソート回避）
-  std::vector<int> left, right;
-
-  // 軸に沿った最小値と最大値を求める
-  float minVal = FLT_MAX, maxVal = -FLT_MAX;
-  for (int i : indices) {
-    const glm::vec3 &p = buf.positions[i];
-    float val = (axis == 0) ? p.x : (axis == 1) ? p.y : p.z;
-    minVal = std::min(minVal, val);
-    maxVal = std::max(maxVal, val);
-  }
-
   // 中点で分割
-  float midVal = (minVal + maxVal) * 0.5f;
-
-  // 線形パーティション
-  for (int i : indices) {
-    const glm::vec3 &p = buf.positions[i];
-    float val = (axis == 0) ? p.x : (axis == 1) ? p.y : p.z;
-    if (val < midVal) {
-      left.push_back(i);
-    } else {
-      right.push_back(i);
-    }
-  }
+  const float midVal = (minVal[axis] + maxVal[axis]) * 0.5f;
+  const auto isLeft = [&](int i) { return buf.positions[i][axis] < midVal; };
+  std::size_t leftCount = std::count_if(indices.begin(), indices.end(), isLeft);
+  const std::size_t rightCount = indices.size() - leftCount;
 
   // 極端な偏りの場合のフォールバック（50/50に近い分割を強制）
-  if (left.empty() || right.empty() || (left.size() > indices.size() * 0.8f) ||
-      (right.size() > indices.size() * 0.8f)) {
+  if (leftCount == 0 || rightCount == 0 || leftCount > indices.size() * 0.8f ||
+      rightCount > indices.size() * 0.8f) {
     // nth_elementで中央値分割
-    std::vector<int> sorted = indices;
-    std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2,
-                     sorted.end(), [this, axis](int a, int b) {
-                       const glm::vec3 &pa = buf.positions[a];
-                       const glm::vec3 &pb = buf.positions[b];
-                       return (axis == 0)   ? pa.x < pb.x
-                              : (axis == 1) ? pa.y < pb.y
-                                            : pa.z < pb.z;
+    leftCount = indices.size() / 2;
+    std::nth_element(indices.begin(), indices.begin() + leftCount,
+                     indices.end(), [&](int a, int b) {
+                       return buf.positions[a][axis] < buf.positions[b][axis];
                      });
-    std::size_t mid = sorted.size() / 2;
-    left.assign(sorted.begin(), sorted.begin() + mid);
-    right.assign(sorted.begin() + mid, sorted.end());
+  } else {
+    // 左右それぞれの元の並びを保つ。
+    scratch.clear();
+    auto nextLeft = indices.begin();
+    for (int i : indices) {
+      if (isLeft(i)) {
+        *nextLeft++ = i;
+      } else {
+        scratch.push_back(i);
+      }
+    }
+    std::copy(scratch.begin(), scratch.end(), nextLeft);
   }
 
   auto *leftChild = getUnitFromPool();
@@ -1005,8 +997,8 @@ void BoidSimulation::buildRecursive(BoidUnit *node, const std::vector<int> &indi
   node->children.push_back(leftChild);
   node->children.push_back(rightChild);
 
-  buildRecursive(leftChild, left);
-  buildRecursive(rightChild, right);
+  buildRecursive(leftChild, indices.first(leftCount), scratch);
+  buildRecursive(rightChild, indices.subspan(leftCount), scratch);
 
   node->speciesId = -1; // 内部ノードは種を持たない
   node->computeBoundingSphere();
@@ -1497,7 +1489,8 @@ void BoidSimulation::initializeBoids(
 
   std::vector<int> indices(totalCount);
   std::iota(indices.begin(), indices.end(), 0);
-  buildRecursive(root, indices);
+  std::vector<int> scratch;
+  buildRecursive(root, indices, scratch);
 
   // BoidメモリーとActiveNeighborsを初期化
   initializeBoidMemories(globalSpeciesParams);
