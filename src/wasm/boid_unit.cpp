@@ -426,6 +426,9 @@ static Companions lookAround(const SpatialGroup &group, float nearRange,
   const VisibleSchoolMass &visible = visibleSchoolMass[group.speciesId];
   glm::vec3 avoidance(0.0f);
   for (const SchoolMassCell &mass : visible.avoided) {
+    // 大半は遠いので、1軸の差だけで先に外す。
+    const float offsetX = mass.center.x - group.center.x;
+    if (offsetX * offsetX >= kOtherSpeciesRange * kOtherSpeciesRange) continue;
     const float distanceSq = glm::distance2(mass.center, group.center);
     if (distanceSq >= kOtherSpeciesRange * kOtherSpeciesRange ||
         distanceSq < 1e-6f) {
@@ -460,8 +463,13 @@ static Companions lookAround(const SpatialGroup &group, float nearRange,
   glm::vec3 direction(0.0f);
   glm::vec3 offsets(0.0f);
   float weightSum = 0.0f;
+  const float reach = range + kRoundingMargin;
   for (const SchoolMassCell &mass : visible.own) {
     const glm::vec3 offset = mass.center - group.center;
+    if (offset.x * offset.x > reach * reach ||
+        glm::length2(offset) > reach * reach) {
+      continue;
+    }
     const float distance = glm::length(offset);
     if (distance >= range) continue;
     // 範囲の端で急に見え隠れしないようにする。
