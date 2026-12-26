@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { applyUnderwaterSunVariationToShader } from './UnderwaterSunVariation.js';
+import { applyUnderwaterMediumToShader } from './UnderwaterMedium.js';
 import { fishModelOf } from '../state/flockDefaults.mjs';
 
 const FULL_TURN = Math.PI * 2;
@@ -75,12 +76,14 @@ const SWIMMING = 4;
 export class BoidInstancing {
   constructor({
     sunVariation,
+    mediumUniforms,
     tripleBufferSize = 3,       // インスタンス更新に用いるバッファ数（遅延許容量）
     lodNearDistanceSq = 4,       // ハイポリ表示に切り替える距離²（約2m）
     lodMidDistanceSq = 25,       // LOD メッシュ＋アニメを行う距離²（約5m）
     forceLowLod = false,         // 狭い画面では距離に関係なくローポリを使う
   } = {}) {
     this.sunVariation = sunVariation;
+    this.mediumUniforms = mediumUniforms;
     this.tripleBufferSize = tripleBufferSize;
     this.lodNearDistanceSq = lodNearDistanceSq;
     this.lodMidDistanceSq = lodMidDistanceSq;
@@ -423,6 +426,7 @@ diffuseColor.rgb *= vSpeciesTint;`
 
       if (material.isMeshStandardMaterial && this.sunVariation) {
         applyUnderwaterSunVariationToShader(shader, this.sunVariation);
+        applyUnderwaterMediumToShader(shader, this.mediumUniforms);
       }
 
       material.userData = {

@@ -154,7 +154,7 @@
                     </div>
                     <div class="setting-row compact-setting-row">
                       <label for="fog-strength">フォグの強さ:</label>
-                      <input id="fog-strength" type="range" min="0" max="3" step="0.05" v-model.number="fogTuning.strength" />
+                      <input id="fog-strength" type="range" min="0" max="6" step="0.05" v-model.number="fogTuning.strength" />
                       <input class="value-input" type="number" min="0" step="0.05" v-model.number="fogTuning.strength" aria-label="フォグの強さの数値" />
                     </div>
                     <div class="fog-vector-group">
@@ -330,11 +330,12 @@ import {
   OCEAN_SUN_DIRECTION,
   OceanSurface,
 } from "./rendering/OceanBackdrop.js";
-import { SEABED_GLSL, createSandTexture } from "./rendering/Seabed.js";
+import { SEABED_GLSL, createRocks, createSandTexture, createSeabedGeometry } from "./rendering/Seabed.js";
 import { DEFAULT_SPECIES, DEFAULT_TUNING, FISH_MODELS, fishModelOf } from "./state/flockDefaults.mjs";
 import { ParticleField } from "./rendering/ParticleField.js";
 import {
   UNDERWATER_MEDIUM_GLSL,
+  applyUnderwaterMediumToShader,
   buildUnderwaterMediumDefaults,
   createUnderwaterMediumUniforms,
   updateUnderwaterMediumUniforms,
@@ -609,6 +610,7 @@ let ambientLight = null; // 環境光。非永続の照明調整UIから更新�
 let groundMesh = null; // 地面メッシュの参照
 let oceanSphere = null; // 背景天球。Fog調整時の比較用に表示を切り替える
 let oceanSurface = null; // 水面の波。天球と海底の光が使う
+let rocks = null; // 砂に埋もれた岩
 let sandTexture = null; // 海底の砂の模様
 let underwaterEnvMap = null; // 海中スペキュラ用 PMREM 環境マップ
 
@@ -1138,11 +1140,13 @@ function rebuildFogPipeline() {
 
   if (shouldEnable) {
     if (!fogPipeline) {
-      fogPipeline = new FogPipeline(heightFogConfig, {
+      fogPipeline = new FogPipeline({
         enableEnhancedEffects: debugControls.enableEnhancedPostEffects,
         internalScale: deviceProfile.isMobile ? 0.75 : 1.0,
       });
     }
+    fogPipeline.waterUniforms = { ...waterUniforms, ...oceanSurface.uniforms };
+    fogPipeline.samples = deviceProfile.isMobile ? 0 : 4;
     fogPipeline.enableEnhancedEffects = debugControls.enableEnhancedPostEffects;
     fogPipeline.internalScale = deviceProfile.isMobile ? 0.75 : 1.0;
     const size = new THREE.Vector2();
@@ -1419,14 +1423,13 @@ function initThreeJS() {
   });
 
   // 地面メッシュ追加
-  const groundGeo = new THREE.PlaneGeometry(300, 300);
-  const groundMat = createFadeOutGroundMaterial();
-  groundMat.depthTest = true;
-  groundMesh = new THREE.Mesh(groundGeo, groundMat);
-  groundMesh.rotation.x = -Math.PI / 2;
+  groundMesh = new THREE.Mesh(createSeabedGeometry(useLowSpecPreset), createSeabedMaterial());
   groundMesh.position.y = OCEAN_GROUND_LEVEL;
   groundMesh.receiveShadow = true; // 影を受ける
   scene.add(groundMesh);
+  rocks = createRocks(createRockMaterial(), useLowSpecPreset);
+  rocks.position.y = OCEAN_GROUND_LEVEL;
+  scene.add(rocks);
 
   // ライト
   ambientLight = new THREE.AmbientLight(
@@ -1565,8 +1568,11 @@ const LOD_DISTANCE_PRESET = deviceProfile.isMobile
   : { nearSq: 36, midSq: 625 }; // 起動時の視点からも尾の動きが見える距離
 const LOD_NEAR_DISTANCE_SQ = LOD_DISTANCE_PRESET.nearSq;
 const LOD_MID_DISTANCE_SQ = LOD_DISTANCE_PRESET.midSq;
+// 魚・海底・岩・光の筋が共有する海中の媒質
+const waterUniforms = createUnderwaterMediumUniforms();
 const boidInstancing = new BoidInstancing({
   sunVariation: underwaterSunVariation,
+  mediumUniforms: waterUniforms,
   tripleBufferSize: TRIPLE_BUFFER_SIZE,
   lodNearDistanceSq: LOD_NEAR_DISTANCE_SQ,
   lodMidDistanceSq: LOD_MID_DISTANCE_SQ,
@@ -1599,7 +1605,7 @@ const fogVectorAxes = ['x', 'y', 'z'];
 
 const initialFogTuning = Object.freeze({
   color: `#${heightFogConfig.color.getHexString()}`,
-  strength: 2.3,
+  strength: 3.1,
   extinction: Object.freeze({
     x: heightFogConfig.extinction.x,
     y: heightFogConfig.extinction.y,
@@ -1658,16 +1664,15 @@ function applyFogTuning() {
       Number.isFinite(strength) ? Math.max(0, strength) : initialFogTuning.strength
     ),
   };
-  fogPipeline?.updateConfig(fogConfig);
-  updateGroundUnderwaterMedium(
-    groundMesh?.material,
+  updateUnderwaterMediumUniforms(
+    waterUniforms,
     debugControls.enableFogPipeline ? fogConfig : { ...fogConfig, ...CLEAR_MEDIUM },
   );
 
   // 天球は無限遠の色そのものなので、媒質を切っても素の設定で塗り続ける。
   if (oceanSphere) {
     oceanSphere.visible = fogTuning.showOceanSphere;
-    updateGroundUnderwaterMedium(oceanSphere.material, config);
+    updateUnderwaterMediumUniforms(oceanSphere.material.userData.underwaterMediumUniforms, config);
   }
 }
 
@@ -1680,7 +1685,7 @@ const initialLightingTuning = Object.freeze({
   ambientColor: '#173d4a',
   ambientIntensity: 1,
   sunColor: '#a3b3bd',
-  sunIntensity: 18,
+  sunIntensity: 14,
   exposure: 1.6,
 });
 const lightingTuning = reactive({ ...initialLightingTuning });
@@ -1829,45 +1834,19 @@ gl_FragColor = vec4(oceanBackdrop(backdrop, backdropRay), 1.0);`
   material.needsUpdate = true;
 }
 
-function createFadeOutGroundMaterial() {
-  const textureLoader = new THREE.TextureLoader();
-  const alphaMap = textureLoader.load("./models/groundAlfa.png");
-
-  alphaMap.minFilter = THREE.LinearFilter;
-  alphaMap.magFilter = THREE.LinearFilter;
-  alphaMap.wrapS = THREE.ClampToEdgeWrapping;
-  alphaMap.wrapT = THREE.ClampToEdgeWrapping;
-
+// 海底も魚と同じ不透明な物として描き、同じ媒質を掛ける。
+function createSeabedMaterial() {
+  sandTexture = createSandTexture(renderer, useLowSpecPreset);
   const material = new THREE.MeshStandardMaterial({
     color: toHex(OCEAN_COLORS.SEAFLOOR),
-    transparent: true,
-    alphaMap,
-    // 半透明面を単一値のdepth bufferへ渡すと、alphaに関係なくPlane全体が
-    // 四角い深度面になる。色は通常どおりdepthTestし、媒質はmaterial内で処理する。
-    depthWrite: false,
+    roughness: 0.92,
+    metalness: 0,
   });
-
-  material.roughness = 0.92;
-  material.metalness = 0.0;
-  applyUnderwaterMediumToGroundMaterial(material, currentFogTuningConfig());
-  patchUnderwaterSunVariationMaterial(material, underwaterSunVariation);
-  return material;
-}
-
-/**
- * 半透明の海底は画面全体のdepth-based passでは正しく扱えないため、
- * 不透明物と同じ媒質をマテリアル側で適用する。
- */
-function applyUnderwaterMediumToGroundMaterial(material, config) {
-  sandTexture = createSandTexture(renderer, useLowSpecPreset);
-  const uniforms = {
-    ...createUnderwaterMediumUniforms(config),
-    ...oceanSurface.uniforms,
-    uSand: { value: sandTexture.texture },
-  };
-  material.userData.underwaterMediumUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    applyUnderwaterMediumToShader(shader, waterUniforms);
+    Object.assign(shader.uniforms, oceanSurface.uniforms, {
+      uSand: { value: sandTexture.texture },
+    });
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -1884,43 +1863,56 @@ function applyUnderwaterMediumToGroundMaterial(material, config) {
         '#include <common>',
         `#include <common>
 varying vec3 vGroundWorldPosition;
-${UNDERWATER_MEDIUM_GLSL}
 ${SEABED_GLSL}`
       )
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-Seabed seabed = seabedAt(vGroundWorldPosition.xz);
+Seabed seabed = seabedAt(vGroundWorldPosition, ${OCEAN_GROUND_LEVEL.toFixed(1)});
 diffuseColor.rgb *= seabed.shade;`
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-normal = normalize((viewMatrix * vec4(-seabed.slope.x, 1.0, -seabed.slope.y, 0.0)).xyz);`
-      )
-      .replace(
-        '#include <opaque_fragment>',
-        `#include <opaque_fragment>
-vec3 groundToEye = vGroundWorldPosition - cameraPosition;
-float groundDistance = length(groundToEye);
-gl_FragColor.rgb = underwaterMedium(
-  gl_FragColor.rgb,
-  groundToEye / max(groundDistance, 1e-5),
-  groundDistance,
-  cameraPosition.y
-);`
+vec3 dune = inverseTransformDirection(normal, viewMatrix);
+normal = normalize((viewMatrix * vec4(dune - vec3(seabed.slope.x, 0.0, seabed.slope.y), 0.0)).xyz);`
       );
   };
   material.customProgramCacheKey = () => 'seabed';
-  material.needsUpdate = true;
+  patchUnderwaterSunVariationMaterial(material, underwaterSunVariation);
+  return material;
 }
 
-function updateGroundUnderwaterMedium(material, config) {
-  const uniforms = material?.userData?.underwaterMediumUniforms;
-  if (!uniforms) {
-    return;
-  }
-  updateUnderwaterMediumUniforms(uniforms, config);
+// 上を向いた面には砂が薄く積もり、横の面は暗い岩肌が見える。
+function createRockMaterial() {
+  const material = new THREE.MeshStandardMaterial({ color: 0x35362f, roughness: 1, metalness: 0 });
+  material.onBeforeCompile = (shader) => {
+    applyUnderwaterMediumToShader(shader, waterUniforms);
+    shader.uniforms.uSand = { value: sandTexture.texture };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRockPosition;')
+      .replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nvRockPosition = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;'
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRockPosition;\nuniform sampler2D uSand;')
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+// 砂の濃淡だけを大小2つの細かさで借りる。砂紋の高さは使わない。
+vec2 rockUv = vRockPosition.xz + vRockPosition.y * vec2(.7, .4);
+float speckle = texture2D(uSand, rockUv / 1.7).a * 2.0;
+float patches = texture2D(uSand, rockUv.yx / 41.0).a * 2.0;
+float up = inverseTransformDirection(normal, viewMatrix).y;
+diffuseColor.rgb *= speckle * speckle * (.35 + .8 * patches);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.12, .115, .085) * speckle,
+  .6 * smoothstep(.75, .98, up + (speckle - 1.0) * .5));`
+      );
+  };
+  material.customProgramCacheKey = () => 'seabed-rock';
+  patchUnderwaterSunVariationMaterial(material, underwaterSunVariation);
+  return material;
 }
 
 function updateInstancingMaterialUniforms(time) {
@@ -1946,6 +1938,11 @@ function initParticleSystem() {
     controls,
     groundMesh?.position.y ?? -9,
   );
+}
+
+function updateRockVisibility() {
+  // 砂は表側しか描かないので、砂の下から見上げるときは岩だけが宙に残らないようにする。
+  if (rocks) rocks.visible = camera.position.y > OCEAN_GROUND_LEVEL - 1;
 }
 
 // カメラ操作に応じて粒子ボリュームの中心とスケールを更新
@@ -2152,6 +2149,7 @@ function loadFishModel(name) {
             const material = new THREE.MeshStandardMaterial({
               roughness: 0.45, // これより滑らかだと太陽の反射が白飛びする
               alphaTest: 0.5,
+              alphaToCoverage: !deviceProfile.isMobile, // MSAAでひれの縁をなめらかにする
               map: mesh.material.map,
               ...surface,
             });
@@ -2723,6 +2721,7 @@ function animate(frameTimeMs) {
 
   controls.update();
   updateParticleUniforms();
+  updateRockVisibility();
   if (browserBenchmark) {
     browserBenchmark.beginGpu(renderer.getContext());
     browserBenchmark.measure('render_submission_cpu', submitRender);

@@ -81,11 +81,11 @@ export class ParticleField {
         uMaxDistance: { value: baseMaxDistance }, // 描画対象とする最大距離
         uBaseSpeed: { value: 0.6 }, // 流れ方向への基本速度倍率
         uJitterAmp: { value: 0.22 }, // ランダム揺らぎの振幅
-        uSizePx: { value: this.isMobileDevice ? 5.0 : 12.0 }, // スクリーン上の粒子サイズ（px）
+        uSizePx: { value: this.isMobileDevice ? 4.0 : 7.0 }, // スクリーン上の粒子サイズ（px）
         uFadeNear: { value: 1.5 }, // 手前でフェードアウトを開始する距離
         uFadeFar: { value: 14.0 }, // フェードアウトが完了する距離
         uGroundHeight: { value: groundHeight }, // 海底より下の粒子を表示しない
-        uColorNear: { value: new THREE.Color(0x5bc8e8) }, // カメラ近傍の粒子色（明るい水中の輝き）
+        uColorNear: { value: new THREE.Color(0x6f98a8) }, // カメラ近傍の粒子色（光を受けた浮遊物）
         uColorFar: { value: new THREE.Color(0x0b3d65) }, // 遠方の粒子色（深い海の青）
       },
       vertexShader: PARTICLE_VERTEX_SHADER,
@@ -331,7 +331,7 @@ void main() {
   vec2 coord = gl_PointCoord - vec2(0.5);
   float radius2 = 4.0 * dot(coord, coord); // 1 で絵の端
   float falloff = exp(-2.0 * radius2) * (1.0 - smoothstep(0.4, 1.0, radius2));
-  float alpha = vFade * falloff * 0.6;
+  float alpha = vFade * falloff * 0.42;
   if (alpha < 0.004) {
     discard;
   }

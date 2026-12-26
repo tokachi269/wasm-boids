@@ -21,9 +21,10 @@ Species settings / seed / dt
 | 個体位置、速度、姿勢、近傍相互作用、Guide/Obstacle、tree、cluster | `src/wasm/*` | WASM bindings、bridge、描画 |
 | WASM bufferの取得とJS viewの寿命 | `src/simulation/WasmtimeBridge.js` | `App.vue`、描画 |
 | 個体のLOD、instance packing、material patch | `src/rendering/BoidInstancing.js` | Three.js renderer |
-| 水面の波、太陽、差し込む光 | `src/rendering/OceanBackdrop.js` | 天球、海底 |
-| 海底の砂紋と光の網目 | `src/rendering/Seabed.js` | 海底material |
-| 水中媒質、Bloom、post-process順序 | `src/rendering/FogPipeline.js` | screen output |
+| 水面の波、太陽、差し込む光 | `src/rendering/OceanBackdrop.js` | 天球、海底、光の筋のpass |
+| 海底の起伏、岩、砂紋と光の網目 | `src/rendering/Seabed.js` | 海底mesh、海底material |
+| 水中媒質（距離による減衰と散乱） | `src/rendering/UnderwaterMedium.js` | 魚・海底・岩のmaterial、天球、光の筋のpass |
+| 光の筋、Bloom、post-process順序 | `src/rendering/FogPipeline.js` | screen output |
 | scene構成、camera、light、ground/background、UI連携 | `src/App.vue` | renderer、UI |
 | 再現可能な性能計測 | native/browser benchmark | 人間による比較判断 |
 

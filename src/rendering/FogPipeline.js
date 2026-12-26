@@ -4,25 +4,22 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import {
-  UNDERWATER_MEDIUM_GLSL,
-  buildUnderwaterMediumDefaults,
-  createUnderwaterMediumUniforms,
-  updateUnderwaterMediumUniforms,
-} from './UnderwaterMedium.js';
+import { SUN_SHAFTS_GLSL } from './OceanBackdrop.js';
+import { UNDERWATER_MEDIUM_GLSL } from './UnderwaterMedium.js';
 
 /**
- * フォグやポストプロセスのセットアップを担当。
- * Three.js の EffectComposer をまとめて初期化し、フォグ用シェーダーへ
+ * ポストプロセスのセットアップを担当。
+ * Three.js の EffectComposer をまとめて初期化し、光の筋のシェーダーへ
  * 深度テクスチャを受け渡す責務を持ちます。
  */
 export class FogPipeline {
-  constructor(fogConfig, options = {}) {
-    this.config = fogConfig;
+  constructor(options = {}) {
     this.enableEnhancedEffects = options.enableEnhancedEffects !== false;
+    this.waterUniforms = options.waterUniforms ?? {}; // 媒質と、光の筋を作る水面の波
+    this.samples = options.samples ?? 0; // 細い魚の縁をなめらかにするMSAA
     this.composer = null;
-    this.heightFogPass = null;
-    this.heightFogRenderTarget = null;
+    this.sunShaftsPass = null;
+    this.sceneRenderTarget = null;
     this.renderer = null;
     this.scene = null;
     this.camera = null;
@@ -32,14 +29,9 @@ export class FogPipeline {
     this.internalScale = Number(options.internalScale) || 0.75;
   }
 
-  /** HeightFog 用の ShaderPass を返します。 */
-  get heightFog() {
-    return this.heightFogPass;
-  }
-
   /**
    * レンダラ・シーン・カメラからポストプロセスチェーンを初期化。
-   * レンダリング結果 + 深度テクスチャを HeightFogShader に渡します。
+   * レンダリング結果 + 深度テクスチャを光の筋のパスに渡します。
    */
   init(renderer, scene, camera, width, height) {
     if (!renderer || !scene || !camera) {
@@ -57,44 +49,46 @@ export class FogPipeline {
     const scaledWidth = Math.max(1, Math.floor(width * scale));
     const scaledHeight = Math.max(1, Math.floor(height * scale));
 
-    // 深度テクスチャ付きのターゲットを確保し、fog パスへ共有する
+    // 深度テクスチャ付きのターゲットを確保し、光の筋のパスへ共有する
     const rtOptions = {
       depthBuffer: true,
       stencilBuffer: false,
       type: THREE.HalfFloatType,
+      samples: this.samples,
     };
-    this.heightFogRenderTarget = new THREE.WebGLRenderTarget(scaledWidth, scaledHeight, rtOptions);
-    // Fog は深度の「線形復元」に必要な精度があれば良い。
+    this.sceneRenderTarget = new THREE.WebGLRenderTarget(scaledWidth, scaledHeight, rtOptions);
+    // 光の筋は深度の「線形復元」に必要な精度があれば良い。
     // Float 深度は帯域/互換性の面で重くなりやすいので、整数深度を優先する。
-    this.heightFogRenderTarget.depthTexture = new THREE.DepthTexture(scaledWidth, scaledHeight, THREE.UnsignedIntType);
-    this.heightFogRenderTarget.depthTexture.format = THREE.DepthFormat;
-    this.heightFogRenderTarget.depthTexture.type = THREE.UnsignedIntType;
-    this.heightFogRenderTarget.depthTexture.needsUpdate = true;
+    this.sceneRenderTarget.depthTexture = new THREE.DepthTexture(scaledWidth, scaledHeight, THREE.UnsignedIntType);
+    this.sceneRenderTarget.depthTexture.format = THREE.DepthFormat;
+    this.sceneRenderTarget.depthTexture.type = THREE.UnsignedIntType;
+    this.sceneRenderTarget.depthTexture.needsUpdate = true;
 
-    this.composer = new EffectComposer(renderer, this.heightFogRenderTarget);
+    this.composer = new EffectComposer(renderer, this.sceneRenderTarget);
+    // 物を描くのはrenderTarget2だけ。後段の全画面passには多重サンプルを持たせない。
+    this.composer.renderTarget1.samples = 0;
 
     // ベースとなるレンダリング結果を取得
     const renderPass = new RenderPass(scene, camera);
     this.composer.addPass(renderPass);
 
-    const shader = createHeightFogShader(this.config);
-    this.heightFogPass = new ShaderPass(shader);
-    // 深度テクスチャを毎フレーム差し替え、霧の密度を距離で制御
-    const originalRender = this.heightFogPass.render.bind(this.heightFogPass);
-    this.heightFogPass.render = (passRenderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
-      if (this.heightFogPass.uniforms.tDepth) {
-        const depthTexture = readBuffer?.depthTexture ?? this.heightFogRenderTarget?.depthTexture ?? null;
+    this.sunShaftsPass = new ShaderPass(SUN_SHAFTS_SHADER);
+    // ShaderPassは描画先のtextureを複製できないので、波は後から共有する。
+    Object.assign(this.sunShaftsPass.uniforms, this.waterUniforms);
+    // 深度テクスチャを毎フレーム差し替え、物の手前にある水の厚さを得る。
+    const originalRender = this.sunShaftsPass.render.bind(this.sunShaftsPass);
+    this.sunShaftsPass.render = (passRenderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
+      if (this.sunShaftsPass.uniforms.tDepth) {
+        const depthTexture = readBuffer?.depthTexture ?? this.sceneRenderTarget?.depthTexture ?? null;
         if (depthTexture) {
-          this.heightFogPass.uniforms.tDepth.value = depthTexture;
+          this.sunShaftsPass.uniforms.tDepth.value = depthTexture;
         }
       }
       originalRender(passRenderer, writeBuffer, readBuffer, deltaTime, maskActive);
     };
-    this.heightFogPass.uniforms.tDepth.value = this.heightFogRenderTarget.depthTexture;
+    this.sunShaftsPass.uniforms.tDepth.value = this.sceneRenderTarget.depthTexture;
 
-    applyFogConfigToUniforms(this.heightFogPass.uniforms, this.config);
-
-    const material = this.heightFogPass.material;
+    const material = this.sunShaftsPass.material;
     if (material) {
       material.depthTest = false;
       material.depthWrite = false;
@@ -105,7 +99,7 @@ export class FogPipeline {
       material.needsUpdate = true;
     }
 
-    this.composer.addPass(this.heightFogPass);
+    this.composer.addPass(this.sunShaftsPass);
 
     if (this.enableEnhancedEffects) {
       // 追加レンダーターゲットを使うため、低負荷モードでは外す。
@@ -131,7 +125,7 @@ export class FogPipeline {
     const scaledWidth = Math.max(1, Math.floor(width * scale));
     const scaledHeight = Math.max(1, Math.floor(height * scale));
     this.composer.setSize(scaledWidth, scaledHeight);
-    this.heightFogRenderTarget?.setSize(scaledWidth, scaledHeight);
+    this.sceneRenderTarget?.setSize(scaledWidth, scaledHeight);
   }
 
   /** composer を使ってレンダリングするヘルパー。 */
@@ -148,9 +142,9 @@ export class FogPipeline {
     return !!this.composer;
   }
 
-  /** カメラ行列やパラメータをフォグシェーダーへ転送。 */
+  /** カメラ行列を光の筋のシェーダーへ転送。 */
   updateCameraUniforms(camera) {
-    const pass = this.heightFogPass;
+    const pass = this.sunShaftsPass;
     const targetCamera = camera || this.camera;
     if (!pass || !targetCamera) {
       return;
@@ -165,50 +159,38 @@ export class FogPipeline {
     }
   }
 
-  /** フォグ設定を更新し、シェーダーのユニフォームへ反映。 */
-  updateConfig(nextConfig = {}) {
-    this.config = { ...this.config, ...nextConfig };
-    if (!this.heightFogPass) {
-      return;
-    }
-    applyFogConfigToUniforms(this.heightFogPass.uniforms, this.config);
-  }
-
   /** リソース解放。 */
   dispose() {
-    this.heightFogPass = null;
+    this.sunShaftsPass = null;
     this.composer?.dispose?.();
     this.composer = null;
-    this.heightFogRenderTarget?.dispose?.();
-    this.heightFogRenderTarget = null;
+    this.sceneRenderTarget?.dispose?.();
+    this.sceneRenderTarget = null;
     this.renderer = null;
     this.scene = null;
     this.camera = null;
   }
 }
 
-/** 画面全体へ海中の媒質を掛けるポストプロセス用シェーダー定義。 */
-export function createHeightFogShader(config = {}) {
-  const finalConfig = { ...buildUnderwaterMediumDefaults(), ...config };
-
-  return {
-    uniforms: {
-      tDiffuse: { value: null },
-      tDepth: { value: null },
-      projectionMatrixInverse: { value: new THREE.Matrix4() },
-      cameraMatrixWorld: { value: new THREE.Matrix4() },
-      // composer内は露出もtone mappingも未適用の線形色で、
-      // 最後のOutputPassがまとめて掛ける。ここで露出を先取りしない。
-      ...createUnderwaterMediumUniforms(finalConfig),
-    },
-    vertexShader: /* glsl */`
+/**
+ * 物の手前の水に差す光の筋。物の色と霞はmaterialが塗り終えているので、
+ * 視線に積もった散乱光のむらだけを足す。無限遠では天球の筋と一致する。
+ */
+const SUN_SHAFTS_SHADER = {
+  uniforms: {
+    tDiffuse: { value: null },
+    tDepth: { value: null },
+    projectionMatrixInverse: { value: new THREE.Matrix4() },
+    cameraMatrixWorld: { value: new THREE.Matrix4() },
+  },
+  vertexShader: /* glsl */`
     varying vec2 vUv;
     void main() {
       vUv = uv;
       gl_Position = vec4(position.xy, 0.0, 1.0);
     }
   `,
-    fragmentShader: /* glsl */`
+  fragmentShader: /* glsl */`
     precision highp float;
     varying vec2 vUv;
 
@@ -218,34 +200,23 @@ export function createHeightFogShader(config = {}) {
     uniform mat4 cameraMatrixWorld;
 
 ${UNDERWATER_MEDIUM_GLSL}
+${SUN_SHAFTS_GLSL}
 
     void main() {
-      vec4 baseColor = texture2D(tDiffuse, vUv);
+      gl_FragColor = texture2D(tDiffuse, vUv);
       float depth = texture2D(tDepth, vUv).x;
+      if (depth >= 1.0) return; // 天球は自分で筋を描いている。
 
-      // 天球は媒質の届く距離より外に置いた背景そのもの。
-      // ここへ更に散乱光を足すと同じ光を二度数えることになる。
-      if (depth >= 1.0) {
-        gl_FragColor = baseColor;
-        return;
-      }
-
-      vec2 ndc = vUv * 2.0 - 1.0;
-      vec4 viewPos = projectionMatrixInverse * vec4(ndc, depth * 2.0 - 1.0, 1.0);
+      vec4 viewPos = projectionMatrixInverse * vec4(vec3(vUv, depth) * 2.0 - 1.0, 1.0);
       viewPos /= max(viewPos.w, 1e-5);
-
       float viewDistance = length(viewPos.xyz);
       vec3 ray = mat3(cameraMatrixWorld) * (viewPos.xyz / max(viewDistance, 1e-5));
-      float eyeY = cameraMatrixWorld[3][1];
-
-      gl_FragColor = vec4(
-        underwaterMedium(baseColor.rgb, ray, viewDistance, eyeY),
-        baseColor.a
-      );
+      vec3 eye = cameraMatrixWorld[3].xyz;
+      gl_FragColor.rgb += underwaterVeil(ray, eye.y, viewDistance)
+        * clamp(sunShafts(eye, ray), -.4, 1.2);
     }
   `,
-  };
-}
+};
 
 function createDitheredOutputPass() {
   const outputPass = new OutputPass();
@@ -269,13 +240,4 @@ float outputDither(vec2 pixel) {
     );
   outputPass.material.needsUpdate = true;
   return outputPass;
-}
-
-export const HeightFogShader = createHeightFogShader();
-
-function applyFogConfigToUniforms(uniforms, config = {}) {
-  updateUnderwaterMediumUniforms(uniforms, {
-    ...buildUnderwaterMediumDefaults(),
-    ...config,
-  });
 }

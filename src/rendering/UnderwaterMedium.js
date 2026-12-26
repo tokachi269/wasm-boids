@@ -62,11 +62,11 @@ vec3 underwaterMedium(vec3 color, vec3 ray, float viewDistance, float eyeY) {
 export function buildUnderwaterMediumDefaults() {
   return {
     // 水面を水平に見たときの水の色。上下の色はこの色から式が決める。
-    color: new THREE.Color('#1a355e'),
+    color: new THREE.Color('#16324f'),
     // world unit あたりの消散係数。赤から先に失われる。
     extinction: new THREE.Vector3(0.044, 0.026, 0.014),
     // 見上げと見下ろしの明暗差。消散係数に対する比で、1に近いほど差が大きい。
-    verticalContrast: 0.75,
+    verticalContrast: 0.82,
     // 深さ1 unit あたり、水面から差し込む光が失われる割合。
     sunFalloff: new THREE.Vector3(0.004, 0.0018, 0.0007),
     // 太陽を正面に見たときに散乱光へ上乗せする割合。
@@ -102,4 +102,25 @@ export function updateUnderwaterMediumUniforms(uniforms, config = {}) {
   );
   uniforms.uMediumSunGlow.value = finalConfig.sunGlow;
   uniforms.uMediumSurfaceLevel.value = finalConfig.surfaceLevel;
+}
+
+/**
+ * 不透明な物の色へ、目までの水を重ねる。MeshStandardMaterial用。
+ * 描いた後に深度から掛けると、魚と背景が混ざった縁の画素で距離を取り違える。
+ */
+export function applyUnderwaterMediumToShader(shader, uniforms) {
+  Object.assign(shader.uniforms, uniforms);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\n${UNDERWATER_MEDIUM_GLSL}`)
+    .replace(
+      '#include <opaque_fragment>',
+      `#include <opaque_fragment>
+float waterDistance = length(vViewPosition);
+gl_FragColor.rgb = underwaterMedium(
+  gl_FragColor.rgb,
+  inverseTransformDirection(-vViewPosition / max(waterDistance, 1e-5), viewMatrix),
+  waterDistance,
+  cameraPosition.y
+);`
+    );
 }

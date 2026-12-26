@@ -55,7 +55,8 @@ const fullscreenVertex = /* glsl */`
   }
 `;
 
-export const OCEAN_SURFACE_GLSL = /* glsl */`
+// 差し込む光の筋。天球にも物の手前の霞にも同じものを使う。
+export const SUN_SHAFTS_GLSL = /* glsl */`
   uniform sampler2D uOceanWaves;
   uniform vec3 uOceanSun;
   uniform float uOceanLevel;
@@ -64,7 +65,9 @@ export const OCEAN_SURFACE_GLSL = /* glsl */`
 
   // 差し込む光は太陽と平行なので、どの筋も太陽の一点から放射状に伸びて見える。
   // 視線の脇にある層を横への距離ごとに引くと、筋に沿って値が一定になり途切れない。
-  float sunShafts(vec3 eye, vec3 ray) {
+  float sunShafts(vec3 cameraWorld, vec3 ray) {
+    if (cameraWorld.y >= uOceanLevel) return 0.0;
+    vec3 eye = (cameraWorld - vec3(0.0, uOceanLevel, 0.0)) * uOceanMetresPerUnit;
     vec3 axisX = normalize(vec3(uOceanSun.y, -uOceanSun.x, 0.0));
     vec3 axisY = cross(uOceanSun, axisX);
     vec2 across = vec2(dot(ray, axisX), dot(ray, axisY));
@@ -78,37 +81,41 @@ export const OCEAN_SURFACE_GLSL = /* glsl */`
       float depth = -(eye.y + ray.y * along);
       float light = smoothstep(0.0, 34.0, depth) * exp(-max(depth, 0.0) * .018 - along * .012);
       vec2 q = origin + across / spread * side;
-      sum += (textureLod(uOceanWaves, q / 17.0 + float(i) * .37, 2.5).r - mean) * light;
+      sum += (textureLod(uOceanWaves, q / 23.0 + float(i) * .37, 3.2).r - mean) * light;
       side *= 1.75;
     }
     // 見下ろす先は光が届きにくく、太陽の間近では筋が重なって均される。
     float facing = max(dot(ray, uOceanSun), 0.0);
-    return sum * .42 * smoothstep(-.7, .15, ray.y) * (1.0 - .55 * facing * facing * facing);
+    return sum * .36 * smoothstep(-.7, .15, ray.y) * (1.0 - .55 * facing * facing * facing);
   }
+`;
+
+export const OCEAN_SURFACE_GLSL = /* glsl */`
+  ${SUN_SHAFTS_GLSL}
 
   // 媒質が決めた無限遠の色へ、水面の波・太陽・差し込む光を重ねる。
   // 太陽から離れた方向の平均の色は変えない。
   vec3 oceanBackdrop(vec3 water, vec3 ray) {
     if (cameraPosition.y >= uOceanLevel) return water;
     vec3 eye = (cameraPosition - vec3(0.0, uOceanLevel, 0.0)) * uOceanMetresPerUnit;
-    float variation = sunShafts(eye, ray);
+    float variation = sunShafts(cameraPosition, ray);
     vec3 sun = vec3(0.0);
 
-    // 波は水平線へ向けて無限に細かくなるので、そこへ滑らかに消す。
-    float reach = smoothstep(0.02, 0.5, ray.y);
-    if (reach > 0.0) {
+    // 斜めに見るほど水面までの水が厚くなり、波の模様は霞に消える。
+    float reach = ray.y > .05 ? exp(1.1 - 1.1 / ray.y) : 0.0;
+    if (reach > .001) {
       float distanceToSurface = -eye.y / ray.y;
       vec2 surface = eye.xz + ray.xz * distanceToSurface;
       // 同じ向きや直角に重ねると織り目に見えるので、半端な角度でずらす。
       const mat2 turnA = mat2(.819, .574, -.574, .819);
       const mat2 turnB = mat2(-.292, .956, -.956, -.292);
-      vec2 slope = texture2D(uOceanWaves, surface / 14.0).ba
-                 + texture2D(uOceanWaves, turnA * surface / 6.1 + .2).ba * turnA * .6
+      vec2 slope = texture2D(uOceanWaves, surface / 14.0, .8).ba
+                 + texture2D(uOceanWaves, turnA * surface / 6.1 + .2, 1.5).ba * turnA * .6
                  + texture2D(uOceanWaves, turnB * surface / 33.0 + .6).ba * turnB * .9;
 
       // 波の片側だけが空を映して光る。暗い側は浅く、明るい側を強くする。
       float tilt = .6 * slope.x - .8 * slope.y;
-      variation += (exp(min(tilt, 1.0) * .75) - 1.08) * .38 * reach;
+      variation += (exp(min(tilt, 1.0) * .75) - 1.08) * .25 * reach;
 
       // 波が太陽の像を崩し、中心の明るさと周りのきらめきになる。
       vec2 miss = ray.xz - uOceanSun.xz + slope * .1;
