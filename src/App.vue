@@ -495,7 +495,7 @@ const tuningHelp = {
 // デバッグ表示/負荷設定の説明（ユーザ目線）。
 const debugHelp = {
   enableFogPipeline: '軽量な水中の色吸収と散乱を有効にします。',
-  enableEnhancedPostEffects: '明るい部分をにじませるブルームを有効にします。スマホや重い環境ではOFFを推奨。',
+  enableEnhancedPostEffects: '明るい部分をにじませるブルームを有効にします。負荷が気になるなら OFF。',
   enableShadows: '影描画を有効にします。見た目は良くなりますが負荷が上がりやすいです。',
   enableTailAnimation: '尾びれのアニメーションを有効にします。負荷が気になるなら OFF。',
   showPerformanceHud: 'FPS/FrameはRAF間隔、SIMはWASM更新、JSはview準備+instance packing、CPUはanimate開始〜描画submit、GPUはtimer queryです。CPUとGPUは並行するため合計値ではありません。',
@@ -748,8 +748,8 @@ const schoolClusterColor = new THREE.Color();
 // GPU 負荷計測用に主要機能を切り替えるデバッグトグル群
 const debugControls = reactive({
   enableFogPipeline: true,
-  enableEnhancedPostEffects: !useLowSpecPreset,
-  enableShadows: !useLowSpecPreset,
+  enableEnhancedPostEffects: true,
+  enableShadows: true,
   enableTailAnimation: true,
   showPerformanceHud: false,
 });
@@ -1563,11 +1563,10 @@ function onWindowResize() {
 
 const TRIPLE_BUFFER_SIZE = 3; // BoidInstancing のトリプルバッファ数
 // LOD距離閾値（平方距離）: 近距離はハイポリ、中距離はLOD+アニメ、遠距離はLOD静止
-const LOD_DISTANCE_PRESET = deviceProfile.isMobile
-  ? { nearSq: 1.5, midSq: 9 } // モバイルは近距離のみハイLODにして描画負荷を抑える
-  : { nearSq: 36, midSq: 625 }; // 起動時の視点からも尾の動きが見える距離
-const LOD_NEAR_DISTANCE_SQ = LOD_DISTANCE_PRESET.nearSq;
-const LOD_MID_DISTANCE_SQ = LOD_DISTANCE_PRESET.midSq;
+const LOD_NEAR_DISTANCE_SQ = 36;
+const LOD_MID_DISTANCE_SQ = deviceProfile.isMobile
+  ? LOD_NEAR_DISTANCE_SQ // モバイルは近くの魚だけ尾を動かし、CPU負荷を抑える
+  : 625; // 起動時の視点からも尾の動きが見える距離
 // 魚・海底・岩・光の筋が共有する海中の媒質
 const waterUniforms = createUnderwaterMediumUniforms();
 const boidInstancing = new BoidInstancing({
@@ -1576,7 +1575,6 @@ const boidInstancing = new BoidInstancing({
   tripleBufferSize: TRIPLE_BUFFER_SIZE,
   lodNearDistanceSq: LOD_NEAR_DISTANCE_SQ,
   lodMidDistanceSq: LOD_MID_DISTANCE_SQ,
-  forceLowLod: deviceProfile.isMobile,
 });
 
 // 海中シーンの色味をまとめて管理する定数群

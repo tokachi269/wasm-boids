@@ -80,14 +80,12 @@ export class BoidInstancing {
     tripleBufferSize = 3,       // インスタンス更新に用いるバッファ数（遅延許容量）
     lodNearDistanceSq = 4,       // ハイポリ表示に切り替える距離²（約2m）
     lodMidDistanceSq = 25,       // LOD メッシュ＋アニメを行う距離²（約5m）
-    forceLowLod = false,         // 狭い画面では距離に関係なくローポリを使う
   } = {}) {
     this.sunVariation = sunVariation;
     this.mediumUniforms = mediumUniforms;
     this.tripleBufferSize = tripleBufferSize;
     this.lodNearDistanceSq = lodNearDistanceSq;
     this.lodMidDistanceSq = lodMidDistanceSq;
-    this.forceLowLod = Boolean(forceLowLod);
     this.streamUsage = THREE.StreamDrawUsage ?? THREE.DynamicDrawUsage;
 
     this.scene = null;
@@ -228,12 +226,10 @@ export class BoidInstancing {
     const { speciesGroups, speciesMotion, swimEnabled } = this;
     // 大きい魚は遠くでも大きく見えるので、体長に比例した距離で切り替える。
     const nearSq = speciesGroups.map((_, id) =>
-      this.forceLowLod ? 0 : this.lodNearDistanceSq * this.speciesLook.value[id].w ** 2);
+      this.lodNearDistanceSq * this.speciesLook.value[id].w ** 2);
     // 個体数が多いときは、遠い魚の尾を動かさない。
     const midSq = speciesGroups.map((_, id) =>
       count >= 30000 ? 0 : this.lodMidDistanceSq * this.speciesLook.value[id].w ** 2);
-    // 停止中に近距離用から遠距離用へ落とさない。
-    const keepNear = preserveLod && !this.forceLowLod;
 
     // 停止中は0。タブ復帰などの大きな飛びで尾が暴れないよう上限を置く。
     const swimDt = Math.min(Math.max(this.swimTime - this.previousSwimTime, 0), 0.1);
@@ -259,7 +255,7 @@ export class BoidInstancing {
       const dy = py - camY;
       const dz = pz - camZ;
       const distSq = dx * dx + dy * dy + dz * dz;
-      const isNear = distSq < nearSq[species] || (keepNear && !(drawn[id] & FAR));
+      const isNear = distSq < nearSq[species] || (preserveLod && !(drawn[id] & FAR)); // 停止中は遠距離用へ落とさない
 
       let amplitude = 0;
       let bend = 0;
