@@ -724,7 +724,11 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
     const float spinLimit = params.maxTurnAngle * (1.0f + 4.0f * threat);
     glm::vec3 turnAxis = glm::cross(oldDir, desiredDir);
     const float turnAxisLength = glm::length(turnAxis);
-    const float angle = std::atan2(turnAxisLength, glm::dot(oldDir, desiredDir));
+    // 大きな角度は spinLimit で頭打ちになるので、小さな角度だけ正確なら足りる。
+    const float angle =
+        glm::dot(oldDir, desiredDir) > 0.0f
+            ? turnAxisLength * (1.0f + turnAxisLength * turnAxisLength / 6.0f)
+            : 0.5f * glm::pi<float>();
     if (angle > 1e-5f) {
       turnAxis = turnAxisLength > 1e-4f ? turnAxis / turnAxisLength
                                 : buildFallbackTurnAxis(oldDir);
@@ -774,14 +778,10 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
         glm::vec3 axis = glm::cross(newDir, flatDir);
         const float axisLength2 = glm::length2(axis);
         if (axisLength2 > 1e-8f) {
-          // `acosf(dot)` を避け、angle = atan2(|cross|, dot) を使う。
-          // - axis の正規化に |cross| が必要なので、sqrt は1回で済む。
-          // - dot が 1 付近の微小角では、数値安定性も良い。
-          const float axisLength = glm::sqrt(axisLength2);
-          const float dotNF = glm::clamp(glm::dot(newDir, flatDir), -1.0f, 1.0f);
-          const float flatAngle = atan2f(axisLength, dotNF);
+          // 1stepに戻す角度はごく小さいので、正弦をそのまま角度とみなす。
+          const float flatAngle = glm::sqrt(axisLength2);
           if (flatAngle > 1e-4f) {
-            axis *= (1.0f / axisLength);
+            axis *= (1.0f / flatAngle);
             const float rotLimit = globalSpeciesParams[sid].horizontalTorque * dt;
             const float rot = glm::min(flatAngle, rotLimit);
             newDir = approxRotate(newDir, axis, rot);
@@ -1170,8 +1170,8 @@ void BoidUnit::applyInterUnitInfluence(BoidUnit *other, float dt) {
  * 使用例:
  * - 階層構造内で各ユニットの Boid の動きを更新する際に使用。
  */
-void BoidUnit::updateRecursive(float dt, bool updateInteraction,
-                               float interactionElapsedDt) {
+void BoidUnit::updateRecursive(float dt, int interactionSlice,
+                               int interactionSlices) {
   using PhaseClock = std::chrono::steady_clock;
   BoidSimulation &simulation = simulationFor(this);
   const auto &globalSpeciesParams =
@@ -1183,9 +1183,8 @@ void BoidUnit::updateRecursive(float dt, bool updateInteraction,
       retentionForSimulationStep(0.7f, dt),
       alphaForSimulationStep(0.25f, dt),
       referenceStressDecay * (dt / kReferenceSimulationStepSeconds)};
-  if (interactionElapsedDt < 0.0f) {
-    interactionElapsedDt = dt;
-  }
+  const bool updateInteraction = dt > 0.0f;
+  const float interactionElapsedDt = dt * static_cast<float>(interactionSlices);
   const float interactionStressRiseBlend =
       alphaForSimulationStep(0.25f, interactionElapsedDt);
   frameCount++;
@@ -1292,6 +1291,8 @@ void BoidUnit::updateRecursive(float dt, bool updateInteraction,
   static std::vector<BoidUnit *> leafUnits;
   static std::vector<BoidUnit *> internalUnits;
   static std::vector<BoidUnit *> predatorLeafUnits;
+  // 魚は1stepに体長の数分の1しか動かないので、境界は相互作用が一巡するごとに更新する。
+  const bool updatesBounds = interactionSlice == 0;
   leafUnits.clear();
   internalUnits.clear();
   predatorLeafUnits.clear();
@@ -1307,7 +1308,7 @@ void BoidUnit::updateRecursive(float dt, bool updateInteraction,
 
   const auto treeTraversalStart = PhaseClock::now();
   std::stack<BoidUnit *, std::vector<BoidUnit *>> stack;
-  stack.push(this);
+  if (updatesBounds) stack.push(this);
 
   while (!stack.empty()) {
     BoidUnit *current = stack.top();
@@ -1370,8 +1371,8 @@ void BoidUnit::updateRecursive(float dt, bool updateInteraction,
                                                 treeTraversalStart)
           .count());
 
-  // leaf の相互作用（高コスト）は設定されたstepだけ再計算する。
-  // 間のstepでは直前の acceleration を保持し、kinematicsだけを通常dtで進める。
+  // leaf の相互作用（高コスト）は、群れを分けて数stepで一巡させる。毎stepの重さが揃う。
+  // 今回計算しない魚は直前の acceleration を保持し、kinematicsだけを通常dtで進める。
   const auto interactionStart = PhaseClock::now();
   if (updateInteraction) {
     static std::vector<SpatialGroup> interactionGroups;
@@ -1381,14 +1382,20 @@ void BoidUnit::updateRecursive(float dt, bool updateInteraction,
     });
     // 旧leaf列挙のLIFO順に合わせ、空間順の処理順序を維持する。
     std::reverse(interactionGroups.begin(), interactionGroups.end());
-    collectSchoolMass(interactionGroups, globalSpeciesParams);
-    runParallelRanges(interactionGroups.size(), 0,
+    if (interactionSlice == 0) {
+      collectSchoolMass(interactionGroups, globalSpeciesParams);
+    }
+    // 並びは空間順なので、近くの魚どうしは同じstepで計算され、警戒の伝わる速さが変わらない。
+    const std::size_t groupCount = interactionGroups.size();
+    const std::size_t sliceBegin = groupCount * interactionSlice / interactionSlices;
+    const std::size_t sliceEnd = groupCount * (interactionSlice + 1) / interactionSlices;
+    runParallelRanges(sliceEnd - sliceBegin, 0,
                       [&](std::size_t begin, std::size_t end) {
 #ifdef BOIDS_INTERACTION_DIAGNOSTICS
       InteractionDiagnostics diagnostics;
 #endif
       for (std::size_t i = begin; i < end; ++i) {
-        const SpatialGroup &group = interactionGroups[i];
+        const SpatialGroup &group = interactionGroups[sliceBegin + i];
         for (std::size_t index = 0; index < group.count; ++index) {
           buf->accelerations[group.indices[index]] = glm::vec3(0.0f);
         }
@@ -1413,7 +1420,8 @@ void BoidUnit::updateRecursive(float dt, bool updateInteraction,
   // 捕食者の影響は「ペアごと」だと冗長なので、捕食者ユニットごとに一回だけ実行。
   // 捕食者数は少数が前提のため、ここは敢えて逐次実行してデータ競合も避ける。
   const auto predatorStart = PhaseClock::now();
-  if (updateInteraction) {
+  const bool sweepPredators = updateInteraction && interactionSlice == 0;
+  if (sweepPredators) {
     for (BoidUnit *pred : predatorLeafUnits) {
       if (!pred) {
         continue;
@@ -1429,7 +1437,7 @@ void BoidUnit::updateRecursive(float dt, bool updateInteraction,
       std::chrono::duration<double, std::milli>(PhaseClock::now() -
                                                 predatorStart)
           .count(),
-      updateInteraction && !predatorLeafUnits.empty() ? 1 : 0);
+      sweepPredators && !predatorLeafUnits.empty() ? 1 : 0);
 
   // ----------------------------------------------
   // 第二段階: 位置と速度を更新

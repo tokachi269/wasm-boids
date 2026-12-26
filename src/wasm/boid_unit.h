@@ -60,8 +60,8 @@ public:
 #endif
     );
     void applyInterUnitInfluence(BoidUnit *other, float dt = 1.0f);
-    void updateRecursive(float dt = 1.0f, bool updateInteraction = true,
-                         float interactionElapsedDt = -1.0f);
+    // 相互作用は interactionSlices 回に分けて一巡し、今回は interactionSlice 番目を計算する。
+    void updateRecursive(float dt, int interactionSlice, int interactionSlices);
     bool needsSplit(float splitRadius = 40.0f, float directionVarThresh = 0.5f, int maxBoids = 64) const;
     std::vector<BoidUnit *> split(int numSplits = 2);
     std::vector<BoidUnit *> splitByClustering(int numClusters = 4);

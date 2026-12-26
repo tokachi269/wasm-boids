@@ -365,7 +365,6 @@ private:
   float nextStartleSeconds_ = 0.0f;
   float simulationTimeSeconds_ = 0.0f;
     float clusterUpdateDtAccumulator_ = 0.0f;
-    float interactionDtAccumulator_ = 0.0f;
     int interactionFrameCounter_ = 0;
     uint64_t interactionUpdateCount_ = 0;
     // render フレームと独立した固定ステップ更新用の dt 蓄積。

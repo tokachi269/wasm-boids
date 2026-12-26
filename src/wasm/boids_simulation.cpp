@@ -1023,15 +1023,10 @@ void BoidSimulation::update(float dt) {
   const float safeDt = glm::clamp(dt, 0.0f, 0.1f);
   simulationTimeSeconds_ += safeDt;
   const float simulationStepDt = safeDt * 5.0f;
-  const int interactionStepFrames =
+  const int interactionSlices =
       std::clamp(gSimulationTuning.interactionStepFrames, 1, 4);
-  bool shouldUpdateInteraction = false;
-  if (safeDt > 0.0f) {
-    interactionDtAccumulator_ += simulationStepDt;
-    shouldUpdateInteraction =
-        (interactionFrameCounter_ % interactionStepFrames) == 0;
-    ++interactionFrameCounter_;
-  }
+  const int interactionSlice = interactionFrameCounter_ % interactionSlices;
+  if (safeDt > 0.0f) ++interactionFrameCounter_;
 
   if (behaviorInspectorIndex_ >= 0) {
     behaviorInspectorBuffer_.fill(0.0f);
@@ -1056,11 +1051,8 @@ void BoidSimulation::update(float dt) {
   if (root) {
     try {
       setRenderPointersToReadBuffers();
-      root->updateRecursive(simulationStepDt, shouldUpdateInteraction,
-                            interactionDtAccumulator_);
-      if (shouldUpdateInteraction) {
-        interactionDtAccumulator_ = 0.0f;
-      }
+      root->updateRecursive(simulationStepDt, interactionSlice,
+                            interactionSlices);
       if (safeDt > 0.0f) {
         setRenderPointersToWriteBuffers();
         buf.swapReadWrite();
@@ -1074,7 +1066,7 @@ void BoidSimulation::update(float dt) {
   } else {
     setRenderPointersToReadBuffers();
   }
-  if (shouldUpdateInteraction) {
+  if (safeDt > 0.0f && interactionSlice == 0) {
     ++interactionUpdateCount_;
   }
   recordPhase(Phase::UpdateRecursive, updateRecursiveStart, root ? 1 : 0);
@@ -1389,7 +1381,6 @@ void BoidSimulation::initializeBoids(
   startleRandom_.seed(randomSeed_ + 1u);
   nextStartleSeconds_ = 0.0f;
   clusterUpdateDtAccumulator_ = 0.0f;
-  interactionDtAccumulator_ = 0.0f;
   interactionFrameCounter_ = 0;
   interactionUpdateCount_ = 0;
   simulationDtAccumulator_ = 0.0f;
