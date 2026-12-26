@@ -1605,7 +1605,7 @@ const fogVectorAxes = ['x', 'y', 'z'];
 
 const initialFogTuning = Object.freeze({
   color: `#${heightFogConfig.color.getHexString()}`,
-  strength: 3.1,
+  strength: 2.2,
   extinction: Object.freeze({
     x: heightFogConfig.extinction.x,
     y: heightFogConfig.extinction.y,
