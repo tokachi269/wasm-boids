@@ -101,9 +101,18 @@ async function simulate(values, seed) {
   }
 }
 
+// 警戒の伝播だけは、自発的な驚きを止めた条件で測る。
+async function measure(values, seed) {
+  const [run, withoutStartle] = await Promise.all([
+    simulate(values, seed),
+    simulate({ ...values, 'tuning.startleInterval': 0 }, seed),
+  ]);
+  return { ...run, alarm_relay_ratio: withoutStartle.alarm_relay_ratio };
+}
+
 async function evaluate(values) {
   const runs = await Promise.all(
-    Array.from({ length: options.seeds }, (_, index) => simulate(values, index + 1)),
+    Array.from({ length: options.seeds }, (_, index) => measure(values, index + 1)),
   );
   const scores = runs.map(scoreOf);
   return {
@@ -159,7 +168,7 @@ if (options.tune > 0) {
       return next;
     });
     const results = await Promise.all(candidates.map(evaluate));
-    const winner = results.reduce((a, b) => (a.total >= b.total ? a : b));
+    const winner = results.reduce((a, b) => (a.total >= b.total ? a : b), results[0]);
     if (winner.total > best.total) best = winner;
     else width *= 0.6;
     console.log(`generation ${generation}: best ${best.total.toFixed(1)}`);

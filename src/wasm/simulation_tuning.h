@@ -1,5 +1,8 @@
 #pragma once
 
+// 捕食者がこの時間内に通る線分からの距離で脅威を測る (sim sec)。
+inline constexpr float kPredatorPathHorizon = 1.2f;
+
 /**
  * グローバルな逃避・群れ調整パラメータ。
  * UI から動的に変更され、全 boid に共通して適用される。

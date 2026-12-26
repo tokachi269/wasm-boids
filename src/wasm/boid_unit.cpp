@@ -962,9 +962,6 @@ void BoidUnit::applyInterUnitInfluence(BoidUnit *other, float dt) {
 
     // 全非捕食者種の警戒距離の最大値（BoidSimulation 側でキャッシュ済み）
     const float predatorEffectRange = simulation.getMaxPredatorAlertRadius();
-    // 捕食者がこの時間内に通る線分からの距離で脅威を測る (sim sec)。
-    constexpr float kPredatorPathHorizon = 1.2f;
-
     auto *soa = predatorUnit->buf;
 
     // 捕食者の影響は「捕食者個体位置」を基準に球クエリする。

@@ -25,6 +25,7 @@ constexpr float kDt = 1.0f / 60.0f;
 constexpr int kSampleStride = 30; // 0.5秒ごとに群れ全体を観測する
 constexpr int kNeighborCount = 6;
 constexpr int kSampledFish = 250;
+constexpr float kAlarmedThreat = 0.15f; // これを超えたら警戒中とみなす
 
 double percentile(std::vector<double> values, double fraction) {
   if (values.empty()) return 0.0;
@@ -245,7 +246,7 @@ int main(int argc, char **argv) {
   const std::size_t count = buffers.positions.size();
   std::vector<glm::vec3> previousDirection(count, glm::vec3(0.0f));
   if (randomStart) {
-    std::mt19937 random(seed);
+    std::mt19937 random(seed); // NOSONAR 再現性のための固定seed
     std::normal_distribution<float> normal;
     for (glm::vec3 &velocity : buffers.velocities) {
       const float speed = glm::length(velocity);
@@ -262,10 +263,34 @@ int main(int argc, char **argv) {
   std::vector<double> groupMilling, millTime, travelTime; // 主な群れが回転・移動していた時間
   double travel = 0.0;                      // 主な群れの重心が動いた距離
   glm::vec3 previousCenter(0.0f);
+  // 捕食者を直接見てから警戒が解けるまでの個体。伝わった警戒には数えない。
+  std::vector<char> sawPredator(count, 0);
   std::vector<double> mixed; // 主役の群れに混ざってしまった別の種の割合
 
   for (int frame = 1; frame <= frames; ++frame) {
     simulation.update(kDt);
+    std::vector<std::size_t> predatorIndices;
+    for (std::size_t i = 0; i < count; ++i) {
+      if (species[buffers.speciesIds[i]].isPredator)
+        predatorIndices.push_back(i);
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+      const float alert = species[buffers.speciesIds[i]].predatorAlertRadius;
+      bool seen = false;
+      // 逃避の計算と同じく、捕食者がこれから通る線分までの距離で見る。
+      for (const std::size_t p : predatorIndices) {
+        const glm::vec3 path = buffers.velocities[p] * kPredatorPathHorizon;
+        const glm::vec3 offset = buffers.positions[i] - buffers.positions[p];
+        const float along = glm::clamp(
+            glm::dot(offset, path) / glm::max(glm::length2(path), 1e-8f), 0.0f,
+            1.0f);
+        seen |= glm::distance2(offset, path * along) <= alert * alert;
+      }
+      if (seen)
+        sawPredator[buffers.ids[i]] = 1;
+      else if (buffers.predatorThreats[i] <= kAlarmedThreat)
+        sawPredator[buffers.ids[i]] = 0;
+    }
     const bool lateHalf = frame > frames / 2;
     const bool turnSampleStart = frame % kSampleStride == kSampleStride - 6;
     // 旋回は 0.1 秒間の向きの変化で測る。storage の並べ替えに備え stable ID で追う。
@@ -380,9 +405,9 @@ int main(int argc, char **argv) {
         nearest = std::min(nearest,
                            glm::distance(position, buffers.positions[predator]));
       const float alert = species[buffers.speciesIds[i]].predatorAlertRadius;
-      if (buffers.predatorThreats[i] > 0.15f) {
+      if (buffers.predatorThreats[i] > kAlarmedThreat) {
         ++alarmedCount;
-        if (nearest > alert) ++beyondCount;
+        if (!sawPredator[buffers.ids[i]]) ++beyondCount;
       }
       if (nearest < alert * 0.6f) nearSpeeds.push_back(speed);
       if (nearest > alert * 2.0f) calmSpeeds.push_back(speed);
