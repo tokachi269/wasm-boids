@@ -113,7 +113,8 @@ function mesh(name, indices) {
 }
 
 const meshes = [mesh('near', nearIndices), mesh('far', farIndices)];
-const texture = execFileSync('python', [new URL('pack-fish-texture.py', import.meta.url).pathname.replace(/^\/(?=\w:)/, '')], {
+// 開発者が手元で動かす変換なので、PATHにあるpythonを使う。
+const texture = execFileSync('python', [new URL('pack-fish-texture.py', import.meta.url).pathname.replace(/^\/(?=\w:)/, '')], { // NOSONAR
   input: bytesOf(gltf.bufferViews[gltf.images[0].bufferView]),
 });
 const image = append(texture);

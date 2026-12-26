@@ -221,8 +221,9 @@ ${SUN_SHAFTS_GLSL}
 function createDitheredOutputPass() {
   const outputPass = new OutputPass();
   const shader = outputPass.material.fragmentShader;
+  const mainEnd = shader.lastIndexOf('}');
 
-  outputPass.material.fragmentShader = shader
+  outputPass.material.fragmentShader = `${shader.slice(0, mainEnd)
     .replace(
       'varying vec2 vUv;',
       `varying vec2 vUv;
@@ -230,14 +231,10 @@ function createDitheredOutputPass() {
 float outputDither(vec2 pixel) {
   return fract(sin(dot(pixel, vec2(12.9898, 78.233))) * 43758.5453);
 }`,
-    )
-    .replace(
-      /\n\s*}\s*$/,
-      `
+    )}
   // tone mappingとsRGB変換の後、表示用8bitへ丸める直前にディザを加える。
   gl_FragColor.rgb += vec3((outputDither(gl_FragCoord.xy) - 0.5) / 255.0);
-}`,
-    );
+}`;
   outputPass.material.needsUpdate = true;
   return outputPass;
 }

@@ -10,6 +10,7 @@
               :settings="s"
               :can-remove="settings.length > 1"
               @remove="removeSpecies(i)"
+              @edit="(key, value) => (s[key] = value)"
             />
           </div>
           <button class="add-species-button" @click="addSpecies">
@@ -26,8 +27,8 @@
               </summary>
               <div class="species-content">
                 <div class="setting-row">
-                  <label :title="tuningHelp.threatDecay">脅威減衰<br />(threatDecay):</label>
-                  <input
+                  <label for="tuning-threatDecay" :title="tuningHelp.threatDecay">脅威減衰<br />(threatDecay):</label>
+                  <input id="tuning-threatDecay"
                     type="range"
                     min="0"
                     max="2"
@@ -35,7 +36,7 @@
                     v-model.number="systemSettings.threatDecay"
                     :title="tuningHelp.threatDecay"
                   />
-                  <input
+                  <input aria-label="脅威減衰の値"
                     class="value-input"
                     type="number"
                     step="0.05"
@@ -44,8 +45,8 @@
                   />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.maxEscapeWeight">逃避優先度<br />(maxEscapeWeight):</label>
-                  <input
+                  <label for="tuning-maxEscapeWeight" :title="tuningHelp.maxEscapeWeight">逃避優先度<br />(maxEscapeWeight):</label>
+                  <input id="tuning-maxEscapeWeight"
                     type="range"
                     min="0"
                     max="1"
@@ -53,7 +54,7 @@
                     v-model.number="systemSettings.maxEscapeWeight"
                     :title="tuningHelp.maxEscapeWeight"
                   />
-                  <input
+                  <input aria-label="逃避優先度の値"
                     class="value-input"
                     type="number"
                     step="0.01"
@@ -62,8 +63,8 @@
                   />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.baseEscapeStrength">逃避舵取り強度<br />(baseEscapeStrength):</label>
-                  <input
+                  <label for="tuning-baseEscapeStrength" :title="tuningHelp.baseEscapeStrength">逃避舵取り強度<br />(baseEscapeStrength):</label>
+                  <input id="tuning-baseEscapeStrength"
                     type="range"
                     min="0"
                     max="12"
@@ -71,7 +72,7 @@
                     v-model.number="systemSettings.baseEscapeStrength"
                     :title="tuningHelp.baseEscapeStrength"
                   />
-                  <input
+                  <input aria-label="逃避舵取り強度の値"
                     class="value-input"
                     type="number"
                     step="0.1"
@@ -80,44 +81,44 @@
                   />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.schoolSightRange">仲間が見える距離<br />(School Sight):</label>
-                  <input type="range" min="2" max="30" step="0.5" v-model.number="systemSettings.schoolSightRange" :title="tuningHelp.schoolSightRange" />
-                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.schoolSightRange" :title="tuningHelp.schoolSightRange" />
+                  <label for="tuning-schoolSightRange" :title="tuningHelp.schoolSightRange">仲間が見える距離<br />(School Sight):</label>
+                  <input id="tuning-schoolSightRange" type="range" min="2" max="30" step="0.5" v-model.number="systemSettings.schoolSightRange" :title="tuningHelp.schoolSightRange" />
+                  <input aria-label="仲間が見える距離の値" class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.schoolSightRange" :title="tuningHelp.schoolSightRange" />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.escapeSpeedScale">逃避速度倍率<br />(Escape Speed):</label>
-                  <input type="range" min="1" max="6" step="0.1" v-model.number="systemSettings.escapeSpeedScale" :title="tuningHelp.escapeSpeedScale" />
-                  <input class="value-input" type="number" min="1" step="0.1" v-model.number="systemSettings.escapeSpeedScale" :title="tuningHelp.escapeSpeedScale" />
+                  <label for="tuning-escapeSpeedScale" :title="tuningHelp.escapeSpeedScale">逃避速度倍率<br />(Escape Speed):</label>
+                  <input id="tuning-escapeSpeedScale" type="range" min="1" max="6" step="0.1" v-model.number="systemSettings.escapeSpeedScale" :title="tuningHelp.escapeSpeedScale" />
+                  <input aria-label="逃避速度倍率の値" class="value-input" type="number" min="1" step="0.1" v-model.number="systemSettings.escapeSpeedScale" :title="tuningHelp.escapeSpeedScale" />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.alarmRelay">警戒の伝わりやすさ<br />(Alarm Relay):</label>
-                  <input type="range" min="0" max="0.95" step="0.01" v-model.number="systemSettings.alarmRelay" :title="tuningHelp.alarmRelay" />
-                  <input class="value-input" type="number" min="0" step="0.01" v-model.number="systemSettings.alarmRelay" :title="tuningHelp.alarmRelay" />
+                  <label for="tuning-alarmRelay" :title="tuningHelp.alarmRelay">警戒の伝わりやすさ<br />(Alarm Relay):</label>
+                  <input id="tuning-alarmRelay" type="range" min="0" max="0.95" step="0.01" v-model.number="systemSettings.alarmRelay" :title="tuningHelp.alarmRelay" />
+                  <input aria-label="警戒の伝わりやすさの値" class="value-input" type="number" min="0" step="0.01" v-model.number="systemSettings.alarmRelay" :title="tuningHelp.alarmRelay" />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.startleInterval">自発的な驚きの間隔（秒）<br />(Startle Interval):</label>
-                  <input type="range" min="0" max="30" step="0.5" v-model.number="systemSettings.startleInterval" :title="tuningHelp.startleInterval" />
-                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.startleInterval" :title="tuningHelp.startleInterval" />
+                  <label for="tuning-startleInterval" :title="tuningHelp.startleInterval">自発的な驚きの間隔（秒）<br />(Startle Interval):</label>
+                  <input id="tuning-startleInterval" type="range" min="0" max="30" step="0.5" v-model.number="systemSettings.startleInterval" :title="tuningHelp.startleInterval" />
+                  <input aria-label="自発的な驚きの間隔（秒）の値" class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.startleInterval" :title="tuningHelp.startleInterval" />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.softBoundaryStart">遊泳域の内側半径<br />(Boundary Start):</label>
-                  <input type="range" min="0" max="40" step="0.5" v-model.number="systemSettings.softBoundaryStart" :title="tuningHelp.softBoundaryStart" />
-                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.softBoundaryStart" :title="tuningHelp.softBoundaryStart" />
+                  <label for="tuning-softBoundaryStart" :title="tuningHelp.softBoundaryStart">遊泳域の内側半径<br />(Boundary Start):</label>
+                  <input id="tuning-softBoundaryStart" type="range" min="0" max="40" step="0.5" v-model.number="systemSettings.softBoundaryStart" :title="tuningHelp.softBoundaryStart" />
+                  <input aria-label="遊泳域の内側半径の値" class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.softBoundaryStart" :title="tuningHelp.softBoundaryStart" />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.softBoundaryRadius">遊泳域の外側半径<br />(Boundary Radius):</label>
-                  <input type="range" min="0" max="60" step="0.5" v-model.number="systemSettings.softBoundaryRadius" :title="tuningHelp.softBoundaryRadius" />
-                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.softBoundaryRadius" :title="tuningHelp.softBoundaryRadius" />
+                  <label for="tuning-softBoundaryRadius" :title="tuningHelp.softBoundaryRadius">遊泳域の外側半径<br />(Boundary Radius):</label>
+                  <input id="tuning-softBoundaryRadius" type="range" min="0" max="60" step="0.5" v-model.number="systemSettings.softBoundaryRadius" :title="tuningHelp.softBoundaryRadius" />
+                  <input aria-label="遊泳域の外側半径の値" class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.softBoundaryRadius" :title="tuningHelp.softBoundaryRadius" />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.softBoundarySteer">遊泳域へ戻す強さ<br />(Boundary Steer):</label>
-                  <input type="range" min="0" max="20" step="0.5" v-model.number="systemSettings.softBoundarySteer" :title="tuningHelp.softBoundarySteer" />
-                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.softBoundarySteer" :title="tuningHelp.softBoundarySteer" />
+                  <label for="tuning-softBoundarySteer" :title="tuningHelp.softBoundarySteer">遊泳域へ戻す強さ<br />(Boundary Steer):</label>
+                  <input id="tuning-softBoundarySteer" type="range" min="0" max="20" step="0.5" v-model.number="systemSettings.softBoundarySteer" :title="tuningHelp.softBoundarySteer" />
+                  <input aria-label="遊泳域へ戻す強さの値" class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.softBoundarySteer" :title="tuningHelp.softBoundarySteer" />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.interactionStepFrames">相互作用更新間隔<br />(Frames / Update):</label>
-                  <input type="range" min="1" max="4" step="1" v-model.number="systemSettings.interactionStepFrames" :title="tuningHelp.interactionStepFrames" />
-                  <input class="value-input" type="number" min="1" max="4" step="1" v-model.number="systemSettings.interactionStepFrames" :title="tuningHelp.interactionStepFrames" />
+                  <label for="tuning-interactionStepFrames" :title="tuningHelp.interactionStepFrames">相互作用更新間隔<br />(Frames / Update):</label>
+                  <input id="tuning-interactionStepFrames" type="range" min="1" max="4" step="1" v-model.number="systemSettings.interactionStepFrames" :title="tuningHelp.interactionStepFrames" />
+                  <input aria-label="相互作用更新間隔の値" class="value-input" type="number" min="1" max="4" step="1" v-model.number="systemSettings.interactionStepFrames" :title="tuningHelp.interactionStepFrames" />
                 </div>
               </div>
             </details>
@@ -148,9 +149,9 @@
                       天球を表示
                     </label>
                     <div class="setting-row compact-setting-row">
-                      <label>水の色:</label>
-                      <input type="color" v-model="fogTuning.color" />
-                      <input class="color-value-input" v-model="fogTuning.color" />
+                      <label for="fog-color">水の色:</label>
+                      <input id="fog-color" type="color" v-model="fogTuning.color" />
+                      <input aria-label="水の色の値" class="color-value-input" v-model="fogTuning.color" />
                     </div>
                     <div class="setting-row compact-setting-row">
                       <label for="fog-strength">フォグの強さ:</label>
@@ -162,9 +163,9 @@
                       <input v-for="axis in fogVectorAxes" :key="`extinction-${axis}`" class="vector-value-input" type="number" min="0" step="0.001" v-model.number="fogTuning.extinction[axis]" :aria-label="`消散係数 ${axis.toUpperCase()}`" />
                     </div>
                     <div class="setting-row compact-setting-row">
-                      <label>上下の明暗差:</label>
-                      <input type="range" min="0" max="0.97" step="0.01" v-model.number="fogTuning.verticalContrast" />
-                      <input class="value-input" type="number" step="0.01" v-model.number="fogTuning.verticalContrast" />
+                      <label for="fog-verticalContrast">上下の明暗差:</label>
+                      <input id="fog-verticalContrast" type="range" min="0" max="0.97" step="0.01" v-model.number="fogTuning.verticalContrast" />
+                      <input aria-label="上下の明暗差の値" class="value-input" type="number" step="0.01" v-model.number="fogTuning.verticalContrast" />
                     </div>
                     <div class="fog-vector-group">
                       <span>深度光減衰 RGB</span>
@@ -177,29 +178,29 @@
                   <summary>Lighting tuning（再読込でリセット）</summary>
                   <div class="fog-tuning-content">
                     <div class="setting-row compact-setting-row">
-                      <label>Ambient色:</label>
-                      <input type="color" v-model="lightingTuning.ambientColor" />
-                      <input class="color-value-input" v-model="lightingTuning.ambientColor" />
+                      <label for="lighting-ambientColor">Ambient色:</label>
+                      <input id="lighting-ambientColor" type="color" v-model="lightingTuning.ambientColor" />
+                      <input aria-label="Ambient色の値" class="color-value-input" v-model="lightingTuning.ambientColor" />
                     </div>
                     <div class="setting-row compact-setting-row">
-                      <label>Ambient強度:</label>
-                      <input type="range" min="0" max="3" step="0.05" v-model.number="lightingTuning.ambientIntensity" />
-                      <input class="value-input" type="number" min="0" step="0.05" v-model.number="lightingTuning.ambientIntensity" />
+                      <label for="lighting-ambientIntensity">Ambient強度:</label>
+                      <input id="lighting-ambientIntensity" type="range" min="0" max="3" step="0.05" v-model.number="lightingTuning.ambientIntensity" />
+                      <input aria-label="Ambient強度の値" class="value-input" type="number" min="0" step="0.05" v-model.number="lightingTuning.ambientIntensity" />
                     </div>
                     <div class="setting-row compact-setting-row">
-                      <label>Sun色:</label>
-                      <input type="color" v-model="lightingTuning.sunColor" />
-                      <input class="color-value-input" v-model="lightingTuning.sunColor" />
+                      <label for="lighting-sunColor">Sun色:</label>
+                      <input id="lighting-sunColor" type="color" v-model="lightingTuning.sunColor" />
+                      <input aria-label="Sun色の値" class="color-value-input" v-model="lightingTuning.sunColor" />
                     </div>
                     <div class="setting-row compact-setting-row">
-                      <label>Sun強度:</label>
-                      <input type="range" min="0" max="20" step="0.1" v-model.number="lightingTuning.sunIntensity" />
-                      <input class="value-input" type="number" min="0" step="0.1" v-model.number="lightingTuning.sunIntensity" />
+                      <label for="lighting-sunIntensity">Sun強度:</label>
+                      <input id="lighting-sunIntensity" type="range" min="0" max="20" step="0.1" v-model.number="lightingTuning.sunIntensity" />
+                      <input aria-label="Sun強度の値" class="value-input" type="number" min="0" step="0.1" v-model.number="lightingTuning.sunIntensity" />
                     </div>
                     <div class="setting-row compact-setting-row">
-                      <label>露出:</label>
-                      <input type="range" min="0.1" max="2.5" step="0.05" v-model.number="lightingTuning.exposure" />
-                      <input class="value-input" type="number" min="0.1" step="0.05" v-model.number="lightingTuning.exposure" />
+                      <label for="lighting-exposure">露出:</label>
+                      <input id="lighting-exposure" type="range" min="0.1" max="2.5" step="0.05" v-model.number="lightingTuning.exposure" />
+                      <input aria-label="露出の値" class="value-input" type="number" min="0.1" step="0.05" v-model.number="lightingTuning.exposure" />
                     </div>
                     <button type="button" @click="resetLightingTuning">Lightingを既定値へ戻す</button>
                   </div>

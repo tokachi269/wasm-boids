@@ -18,8 +18,8 @@
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.count">群れの数(要更新)<br />(Count):</label>
-          <input
+          <label :for="`${idPrefix}-count`" :title="settingHelp.count">群れの数(要更新)<br />(Count):</label>
+          <input :id="`${idPrefix}-count`"
             type="range"
             v-model.number="countDraft"
             min="0"
@@ -34,7 +34,7 @@
             @click="startEditCount"
             :title="settingHelp.count + '（クリックして編集）'"
           >{{ settings.count }}</span>
-          <input
+          <input aria-label="群れの数(要更新)の値"
             v-else
             ref="countInput"
             class="value-input"
@@ -50,147 +50,147 @@
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.model">魚の種類<br />(Fish):</label>
-          <select v-model="settings.model" :title="settingHelp.model">
+          <label :for="`${idPrefix}-model`" :title="settingHelp.model">魚の種類<br />(Fish):</label>
+          <select :id="`${idPrefix}-model`" v-model="edited.model" :title="settingHelp.model">
             <option v-for="(label, key) in FISH_MODELS" :key="key" :value="key">{{ label }}</option>
           </select>
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.bodyScale">体の大きさ<br />(Body Scale):</label>
-          <input type="range" v-model.number="settings.bodyScale" min="0.3" max="3" step="0.05" :title="settingHelp.bodyScale" />
-          <input class="value-input" type="number" v-model.number="settings.bodyScale" min="0.1" step="0.05" :title="settingHelp.bodyScale" />
+          <label :for="`${idPrefix}-bodyScale`" :title="settingHelp.bodyScale">体の大きさ<br />(Body Scale):</label>
+          <input :id="`${idPrefix}-bodyScale`" type="range" v-model.number="edited.bodyScale" min="0.3" max="3" step="0.05" :title="settingHelp.bodyScale" />
+          <input aria-label="体の大きさの値" class="value-input" type="number" v-model.number="edited.bodyScale" min="0.1" step="0.05" :title="settingHelp.bodyScale" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.bodyTint">体の色<br />(Body Tint):</label>
-          <input type="color" v-model="settings.bodyTint" :title="settingHelp.bodyTint" />
+          <label :for="`${idPrefix}-bodyTint`" :title="settingHelp.bodyTint">体の色<br />(Body Tint):</label>
+          <input :id="`${idPrefix}-bodyTint`" type="color" v-model="edited.bodyTint" :title="settingHelp.bodyTint" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.cohesion">凝集<br />(Cohesion):</label>
-          <input type="range" v-model.number="settings.cohesion" min="0" max="10" step="0.01" :title="settingHelp.cohesion" />
+          <label :for="`${idPrefix}-cohesion`" :title="settingHelp.cohesion">凝集<br />(Cohesion):</label>
+          <input :id="`${idPrefix}-cohesion`" type="range" v-model.number="edited.cohesion" min="0" max="10" step="0.01" :title="settingHelp.cohesion" />
           <span v-if="!editingCohesion" class="editable-value" @click="startEditCohesion" :title="settingHelp.cohesion + '（クリックして編集）'">{{ settings.cohesion }}</span>
-          <input v-else ref="cohesionInput" class="value-input" type="number" v-model.number="settings.cohesion" min="0" max="40" step="0.01" @blur="stopEditCohesion" @keyup.enter="stopEditCohesion" :title="settingHelp.cohesion" />
+          <input aria-label="凝集の値" v-else ref="cohesionInput" class="value-input" type="number" v-model.number="edited.cohesion" min="0" max="40" step="0.01" @blur="stopEditCohesion" @keyup.enter="stopEditCohesion" :title="settingHelp.cohesion" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.cohesionRange">凝集範囲<br />(Cohesion Range):</label>
-          <input type="range" v-model.number="settings.cohesionRange" min="1" max="10" step="0.1" :title="settingHelp.cohesionRange" />
+          <label :for="`${idPrefix}-cohesionRange`" :title="settingHelp.cohesionRange">凝集範囲<br />(Cohesion Range):</label>
+          <input :id="`${idPrefix}-cohesionRange`" type="range" v-model.number="edited.cohesionRange" min="1" max="10" step="0.1" :title="settingHelp.cohesionRange" />
           <span v-if="!editingCohesionRange" class="editable-value" @click="startEditCohesionRange" :title="settingHelp.cohesionRange + '（クリックして編集）'">{{ settings.cohesionRange }}</span>
-          <input v-else ref="cohesionRangeInput" class="value-input" type="number" v-model.number="settings.cohesionRange" min="1" max="300" step="1" @blur="stopEditCohesionRange" @keyup.enter="stopEditCohesionRange" :title="settingHelp.cohesionRange" />
+          <input aria-label="凝集範囲の値" v-else ref="cohesionRangeInput" class="value-input" type="number" v-model.number="edited.cohesionRange" min="1" max="300" step="1" @blur="stopEditCohesionRange" @keyup.enter="stopEditCohesionRange" :title="settingHelp.cohesionRange" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.separation">分離<br />(Separation):</label>
-          <input type="range" v-model.number="settings.separation" min="0" max="6" step="0.01" :title="settingHelp.separation" />
+          <label :for="`${idPrefix}-separation`" :title="settingHelp.separation">分離<br />(Separation):</label>
+          <input :id="`${idPrefix}-separation`" type="range" v-model.number="edited.separation" min="0" max="6" step="0.01" :title="settingHelp.separation" />
           <span v-if="!editingSeparation" class="editable-value" @click="startEditSeparation" :title="settingHelp.separation + '（クリックして編集）'">{{ settings.separation }}</span>
-          <input v-else ref="separationInput" class="value-input" type="number" v-model.number="settings.separation" min="0" max="10" step="0.01" @blur="stopEditSeparation" @keyup.enter="stopEditSeparation" :title="settingHelp.separation" />
+          <input aria-label="分離の値" v-else ref="separationInput" class="value-input" type="number" v-model.number="edited.separation" min="0" max="10" step="0.01" @blur="stopEditSeparation" @keyup.enter="stopEditSeparation" :title="settingHelp.separation" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.separationRange">分離範囲<br />(Separation Range):</label>
-          <input type="range" v-model.number="settings.separationRange" min="0.1" max="3" step="0.01" :title="settingHelp.separationRange" />
+          <label :for="`${idPrefix}-separationRange`" :title="settingHelp.separationRange">分離範囲<br />(Separation Range):</label>
+          <input :id="`${idPrefix}-separationRange`" type="range" v-model.number="edited.separationRange" min="0.1" max="3" step="0.01" :title="settingHelp.separationRange" />
           <span v-if="!editingSeparationRange" class="editable-value" @click="startEditSeparationRange" :title="settingHelp.separationRange + '（クリックして編集）'">{{ settings.separationRange }}</span>
-          <input v-else ref="separationRangeInput" class="value-input" type="number" v-model.number="settings.separationRange" min="0.1" max="10" step="0.1" @blur="stopEditSeparationRange" @keyup.enter="stopEditSeparationRange" :title="settingHelp.separationRange" />
+          <input aria-label="分離範囲の値" v-else ref="separationRangeInput" class="value-input" type="number" v-model.number="edited.separationRange" min="0.1" max="10" step="0.1" @blur="stopEditSeparationRange" @keyup.enter="stopEditSeparationRange" :title="settingHelp.separationRange" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.alignment">整列<br />(Alignment):</label>
-          <input type="range" v-model.number="settings.alignment" min="0" max="20" step="0.01" :title="settingHelp.alignment" />
+          <label :for="`${idPrefix}-alignment`" :title="settingHelp.alignment">整列<br />(Alignment):</label>
+          <input :id="`${idPrefix}-alignment`" type="range" v-model.number="edited.alignment" min="0" max="20" step="0.01" :title="settingHelp.alignment" />
           <span v-if="!editingAlignment" class="editable-value" @click="startEditAlignment" :title="settingHelp.alignment + '（クリックして編集）'">{{ settings.alignment }}</span>
-          <input v-else ref="alignmentInput" class="value-input" type="number" v-model.number="settings.alignment" min="0" max="20" step="0.01" @blur="stopEditAlignment" @keyup.enter="stopEditAlignment" :title="settingHelp.alignment" />
+          <input aria-label="整列の値" v-else ref="alignmentInput" class="value-input" type="number" v-model.number="edited.alignment" min="0" max="20" step="0.01" @blur="stopEditAlignment" @keyup.enter="stopEditAlignment" :title="settingHelp.alignment" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.alignmentRange">整列範囲<br />(Alignment Range):</label>
-          <input type="range" v-model.number="settings.alignmentRange" min="0.1" max="3" step="0.1" :title="settingHelp.alignmentRange" />
+          <label :for="`${idPrefix}-alignmentRange`" :title="settingHelp.alignmentRange">整列範囲<br />(Alignment Range):</label>
+          <input :id="`${idPrefix}-alignmentRange`" type="range" v-model.number="edited.alignmentRange" min="0.1" max="3" step="0.1" :title="settingHelp.alignmentRange" />
           <span v-if="!editingAlignmentRange" class="editable-value" @click="startEditAlignmentRange" :title="settingHelp.alignmentRange + '（クリックして編集）'">{{ settings.alignmentRange }}</span>
-          <input v-else ref="alignmentRangeInput" class="value-input" type="number" v-model.number="settings.alignmentRange" min="1" max="100" step="1" @blur="stopEditAlignmentRange" @keyup.enter="stopEditAlignmentRange" :title="settingHelp.alignmentRange" />
+          <input aria-label="整列範囲の値" v-else ref="alignmentRangeInput" class="value-input" type="number" v-model.number="edited.alignmentRange" min="1" max="100" step="1" @blur="stopEditAlignmentRange" @keyup.enter="stopEditAlignmentRange" :title="settingHelp.alignmentRange" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.predatorAlertRadius">逃避開始距離<br />(Predator Alert):</label>
-          <input type="range" v-model.number="settings.predatorAlertRadius" min="0" max="5" step="0.05" :title="settingHelp.predatorAlertRadius" />
+          <label :for="`${idPrefix}-predatorAlertRadius`" :title="settingHelp.predatorAlertRadius">逃避開始距離<br />(Predator Alert):</label>
+          <input :id="`${idPrefix}-predatorAlertRadius`" type="range" v-model.number="edited.predatorAlertRadius" min="0" max="5" step="0.05" :title="settingHelp.predatorAlertRadius" />
           <span v-if="!editingPredatorAlertRadius" class="editable-value" @click="startEditPredatorAlertRadius" :title="settingHelp.predatorAlertRadius + '（クリックして編集）'">{{ settings.predatorAlertRadius }}</span>
-          <input v-else ref="predatorAlertRadiusInput" class="value-input" type="number" v-model.number="settings.predatorAlertRadius" min="0" max="20" step="0.05" @blur="stopEditPredatorAlertRadius" @keyup.enter="stopEditPredatorAlertRadius" :title="settingHelp.predatorAlertRadius" />
+          <input aria-label="逃避開始距離の値" v-else ref="predatorAlertRadiusInput" class="value-input" type="number" v-model.number="edited.predatorAlertRadius" min="0" max="20" step="0.05" @blur="stopEditPredatorAlertRadius" @keyup.enter="stopEditPredatorAlertRadius" :title="settingHelp.predatorAlertRadius" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.schoolCohesion">群れのまとまり<br />(School Cohesion):</label>
-          <input type="range" v-model.number="settings.schoolCohesion" min="0" max="20" step="0.1" :title="settingHelp.schoolCohesion" />
-          <input class="value-input" type="number" v-model.number="settings.schoolCohesion" min="0" step="0.1" :title="settingHelp.schoolCohesion" />
+          <label :for="`${idPrefix}-schoolCohesion`" :title="settingHelp.schoolCohesion">群れのまとまり<br />(School Cohesion):</label>
+          <input :id="`${idPrefix}-schoolCohesion`" type="range" v-model.number="edited.schoolCohesion" min="0" max="20" step="0.1" :title="settingHelp.schoolCohesion" />
+          <input aria-label="群れのまとまりの値" class="value-input" type="number" v-model.number="edited.schoolCohesion" min="0" step="0.1" :title="settingHelp.schoolCohesion" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.wander">向きのゆらぎ<br />(Wander):</label>
-          <input type="range" v-model.number="settings.wander" min="0" max="0.3" step="0.01" :title="settingHelp.wander" />
-          <input class="value-input" type="number" v-model.number="settings.wander" min="0" step="0.01" :title="settingHelp.wander" />
+          <label :for="`${idPrefix}-wander`" :title="settingHelp.wander">向きのゆらぎ<br />(Wander):</label>
+          <input :id="`${idPrefix}-wander`" type="range" v-model.number="edited.wander" min="0" max="0.3" step="0.01" :title="settingHelp.wander" />
+          <input aria-label="向きのゆらぎの値" class="value-input" type="number" v-model.number="edited.wander" min="0" step="0.01" :title="settingHelp.wander" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.glide">惰性の緩急<br />(Glide):</label>
-          <input type="range" v-model.number="settings.glide" min="0" max="0.6" step="0.01" :title="settingHelp.glide" />
-          <input class="value-input" type="number" v-model.number="settings.glide" min="0" step="0.01" :title="settingHelp.glide" />
+          <label :for="`${idPrefix}-glide`" :title="settingHelp.glide">惰性の緩急<br />(Glide):</label>
+          <input :id="`${idPrefix}-glide`" type="range" v-model.number="edited.glide" min="0" max="0.6" step="0.01" :title="settingHelp.glide" />
+          <input aria-label="惰性の緩急の値" class="value-input" type="number" v-model.number="edited.glide" min="0" step="0.01" :title="settingHelp.glide" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.schoolSize">集まりたい数<br />(School Size):</label>
-          <input class="value-input" type="number" v-model.number="settings.schoolSize" min="1" step="1" :title="settingHelp.schoolSize" />
+          <label :for="`${idPrefix}-schoolSize`" :title="settingHelp.schoolSize">集まりたい数<br />(School Size):</label>
+          <input :id="`${idPrefix}-schoolSize`" class="value-input" type="number" v-model.number="edited.schoolSize" min="1" step="1" :title="settingHelp.schoolSize" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.maxSpeed">巡航速度<br />(Cruise Speed):</label>
-          <input type="range" v-model.number="settings.maxSpeed" min="0.1" max="1.5" step="0.01" :title="settingHelp.maxSpeed" />
+          <label :for="`${idPrefix}-maxSpeed`" :title="settingHelp.maxSpeed">巡航速度<br />(Cruise Speed):</label>
+          <input :id="`${idPrefix}-maxSpeed`" type="range" v-model.number="edited.maxSpeed" min="0.1" max="1.5" step="0.01" :title="settingHelp.maxSpeed" />
           <span v-if="!editingMaxSpeed" class="editable-value" @click="startEditMaxSpeed" :title="settingHelp.maxSpeed + '（クリックして編集）'">{{ settings.maxSpeed }}</span>
-          <input v-else ref="maxSpeedInput" class="value-input" type="number" v-model.number="settings.maxSpeed" min="0.1" max="2" step="0.01" @blur="stopEditMaxSpeed" @keyup.enter="stopEditMaxSpeed" :title="settingHelp.maxSpeed" />
+          <input aria-label="巡航速度の値" v-else ref="maxSpeedInput" class="value-input" type="number" v-model.number="edited.maxSpeed" min="0.1" max="2" step="0.01" @blur="stopEditMaxSpeed" @keyup.enter="stopEditMaxSpeed" :title="settingHelp.maxSpeed" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.maxTurnAngle">旋回の速さ<br />(Turn Rate):</label>
-          <input type="range" v-model.number="settings.maxTurnAngle" min="0" max="1" step="0.01" :title="settingHelp.maxTurnAngle" />
+          <label :for="`${idPrefix}-maxTurnAngle`" :title="settingHelp.maxTurnAngle">旋回の速さ<br />(Turn Rate):</label>
+          <input :id="`${idPrefix}-maxTurnAngle`" type="range" v-model.number="edited.maxTurnAngle" min="0" max="1" step="0.01" :title="settingHelp.maxTurnAngle" />
           <span v-if="!editingMaxTurnAngle" class="editable-value" @click="startEditMaxTurnAngle" :title="settingHelp.maxTurnAngle + '（クリックして編集）'">{{ settings.maxTurnAngle }}</span>
-          <input v-else ref="maxTurnAngleInput" class="value-input" type="number" v-model.number="settings.maxTurnAngle" min="0" max="60" step="0.01" @blur="stopEditMaxTurnAngle" @keyup.enter="stopEditMaxTurnAngle" :title="settingHelp.maxTurnAngle" />
+          <input aria-label="旋回の速さの値" v-else ref="maxTurnAngleInput" class="value-input" type="number" v-model.number="edited.maxTurnAngle" min="0" max="60" step="0.01" @blur="stopEditMaxTurnAngle" @keyup.enter="stopEditMaxTurnAngle" :title="settingHelp.maxTurnAngle" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.maxNeighbors">最大近傍数<br />(Max Neighbors):</label>
-          <input type="range" v-model.number="settings.maxNeighbors" min="0" max="32" step="1" :title="settingHelp.maxNeighbors" />
+          <label :for="`${idPrefix}-maxNeighbors`" :title="settingHelp.maxNeighbors">最大近傍数<br />(Max Neighbors):</label>
+          <input :id="`${idPrefix}-maxNeighbors`" type="range" v-model.number="edited.maxNeighbors" min="0" max="32" step="1" :title="settingHelp.maxNeighbors" />
           <span v-if="!editingMaxNeighbors" class="editable-value" @click="startEditMaxNeighbors" :title="settingHelp.maxNeighbors + '（クリックして編集）'">{{ settings.maxNeighbors }}</span>
-          <input v-else ref="maxNeighborsInput" class="value-input" type="number" v-model.number="settings.maxNeighbors" min="0" max="32" step="1" @blur="stopEditMaxNeighbors" @keyup.enter="stopEditMaxNeighbors" :title="settingHelp.maxNeighbors" />
+          <input aria-label="最大近傍数の値" v-else ref="maxNeighborsInput" class="value-input" type="number" v-model.number="edited.maxNeighbors" min="0" max="32" step="1" @blur="stopEditMaxNeighbors" @keyup.enter="stopEditMaxNeighbors" :title="settingHelp.maxNeighbors" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.torqueStrength">回転トルク<br />(Turn Torque):</label>
-          <input type="range" v-model.number="settings.torqueStrength" min="0.5" max="10" step="0.1" :title="settingHelp.torqueStrength" />
+          <label :for="`${idPrefix}-torqueStrength`" :title="settingHelp.torqueStrength">回転トルク<br />(Turn Torque):</label>
+          <input :id="`${idPrefix}-torqueStrength`" type="range" v-model.number="edited.torqueStrength" min="0.5" max="10" step="0.1" :title="settingHelp.torqueStrength" />
           <span v-if="!editingTorqueStrength" class="editable-value" @click="startEditTorqueStrength" :title="settingHelp.torqueStrength + '（クリックして編集）'">{{ settings.torqueStrength }}</span>
-          <input v-else ref="torqueStrengthInput" class="value-input" type="number" v-model.number="settings.torqueStrength" min="0.1" max="30" step="0.1" @blur="stopEditTorqueStrength" @keyup.enter="stopEditTorqueStrength" :title="settingHelp.torqueStrength" />
+          <input aria-label="回転トルクの値" v-else ref="torqueStrengthInput" class="value-input" type="number" v-model.number="edited.torqueStrength" min="0.1" max="30" step="0.1" @blur="stopEditTorqueStrength" @keyup.enter="stopEditTorqueStrength" :title="settingHelp.torqueStrength" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.horizontalTorque">水平化トルク<br />(Horizontal Torque):</label>
-          <input type="range" v-model.number="settings.horizontalTorque" min="0.0" max="0.05" step="0.001" :title="settingHelp.horizontalTorque" />
+          <label :for="`${idPrefix}-horizontalTorque`" :title="settingHelp.horizontalTorque">水平化トルク<br />(Horizontal Torque):</label>
+          <input :id="`${idPrefix}-horizontalTorque`" type="range" v-model.number="edited.horizontalTorque" min="0.0" max="0.05" step="0.001" :title="settingHelp.horizontalTorque" />
           <span v-if="!editingHorizontalTorque" class="editable-value" @click="startEditHorizontalTorque" :title="settingHelp.horizontalTorque + '（クリックして編集）'">{{ settings.horizontalTorque }}</span>
-          <input v-else ref="horizontalTorqueInput" class="value-input" type="number" v-model.number="settings.horizontalTorque" min="0.0" max="0.2" step="0.001" @blur="stopEditHorizontalTorque" @keyup.enter="stopEditHorizontalTorque" :title="settingHelp.horizontalTorque" />
+          <input aria-label="水平化トルクの値" v-else ref="horizontalTorqueInput" class="value-input" type="number" v-model.number="edited.horizontalTorque" min="0.0" max="0.2" step="0.001" @blur="stopEditHorizontalTorque" @keyup.enter="stopEditHorizontalTorque" :title="settingHelp.horizontalTorque" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.lambda">速さの戻り<br />(Speed Response):</label>
-          <input type="range" v-model.number="settings.lambda" min="0.05" max="2" step="0.01" :title="settingHelp.lambda" />
+          <label :for="`${idPrefix}-lambda`" :title="settingHelp.lambda">速さの戻り<br />(Speed Response):</label>
+          <input :id="`${idPrefix}-lambda`" type="range" v-model.number="edited.lambda" min="0.05" max="2" step="0.01" :title="settingHelp.lambda" />
           <span v-if="!editingLambda" class="editable-value" @click="startEditLambda" :title="settingHelp.lambda + '（クリックして編集）'">{{ settings.lambda }}</span>
-          <input v-else ref="lambdaInput" class="value-input" type="number" v-model.number="settings.lambda" min="0.05" max="5" step="0.01" @blur="stopEditLambda" @keyup.enter="stopEditLambda" :title="settingHelp.lambda" />
+          <input aria-label="速さの戻りの値" v-else ref="lambdaInput" class="value-input" type="number" v-model.number="edited.lambda" min="0.05" max="5" step="0.01" @blur="stopEditLambda" @keyup.enter="stopEditLambda" :title="settingHelp.lambda" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.tau">記憶時間<br />(Memory Time):</label>
-          <input type="range" v-model.number="settings.tau" min="0" max="2" step="0.01" :title="settingHelp.tau" />
+          <label :for="`${idPrefix}-tau`" :title="settingHelp.tau">記憶時間<br />(Memory Time):</label>
+          <input :id="`${idPrefix}-tau`" type="range" v-model.number="edited.tau" min="0" max="2" step="0.01" :title="settingHelp.tau" />
           <span v-if="!editingTau" class="editable-value" @click="startEditTau" :title="settingHelp.tau + '（クリックして編集）'">{{ settings.tau }}</span>
-          <input v-else ref="tauInput" class="value-input" type="number" v-model.number="settings.tau" min="0" max="5" step="0.01" @blur="stopEditTau" @keyup.enter="stopEditTau" :title="settingHelp.tau" />
+          <input aria-label="記憶時間の値" v-else ref="tauInput" class="value-input" type="number" v-model.number="edited.tau" min="0" max="5" step="0.01" @blur="stopEditTau" @keyup.enter="stopEditTau" :title="settingHelp.tau" />
         </div>
 
         <div class="setting-row">
-          <label :title="settingHelp.isPredator">捕食者フラグ<br />(Is Predator):</label>
-          <input type="checkbox" v-model="settings.isPredator" :title="settingHelp.isPredator" />
+          <label :for="`${idPrefix}-isPredator`" :title="settingHelp.isPredator">捕食者フラグ<br />(Is Predator):</label>
+          <input :id="`${idPrefix}-isPredator`" type="checkbox" v-model="edited.isPredator" :title="settingHelp.isPredator" />
           <span :title="settingHelp.isPredator">{{ settings.isPredator }}</span>
         </div>
       </div>
@@ -199,11 +199,11 @@
 </template>
 
 <script setup>
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, useId, watch } from 'vue';
 import { FISH_MODELS } from '../state/flockDefaults.mjs';
 
 // 親(App.vue)から渡された種族設定オブジェクト。
-// ここでは v-model で直接書き換える（親が配列で保持しているため反映される）。
+// 値の変更は edit イベントで親へ伝え、ここでは書き換えない。
 const props = defineProps({
   settings: {
     type: Object,
@@ -215,7 +215,8 @@ const props = defineProps({
   },
 });
 
-const emit = defineEmits(['remove']);
+const emit = defineEmits(['remove', 'edit']);
+const idPrefix = useId();
 
 function emitRemove() {
   emit('remove');
@@ -250,6 +251,12 @@ const settingHelp = {
   isPredator: 'この種族を捕食者として扱う（他の種族が避ける対象になる）。',
 };
 
+// v-model から読み書きする設定値。書き込みは親へ渡す。
+const edited = reactive(Object.fromEntries(Object.keys(settingHelp).map((key) => [key, computed({
+  get: () => props.settings[key],
+  set: (value) => emit('edit', key, value),
+})])));
+
 // count は「要更新（リセットで反映）」なので、操作の感触を保ちつつ draft を使う。
 const countDraft = ref(props.settings.count);
 const editingCount = ref(false);
@@ -274,11 +281,11 @@ function startEditCount() {
 }
 
 function commitCountFromSlider() {
-  props.settings.count = countDraft.value;
+  edited.count = countDraft.value;
 }
 
 function commitCountFromInput() {
-  props.settings.count = countDraft.value;
+  edited.count = countDraft.value;
   editingCount.value = false;
 }
 

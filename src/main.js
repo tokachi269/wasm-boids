@@ -66,4 +66,4 @@ async function bootstrap() {
     }
 }
 
-bootstrap();
+void bootstrap(); // 失敗はbootstrap内で記録する

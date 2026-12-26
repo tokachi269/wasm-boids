@@ -361,7 +361,7 @@ private:
       float reach = 0.0f;
     };
     Startle startle_;
-  std::mt19937 startleRandom_{1u};
+  std::mt19937 startleRandom_{1u}; // NOSONAR 再現性のための固定seed。秘密には使わない
   float nextStartleSeconds_ = 0.0f;
   float simulationTimeSeconds_ = 0.0f;
     float clusterUpdateDtAccumulator_ = 0.0f;
