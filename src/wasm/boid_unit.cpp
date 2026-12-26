@@ -444,7 +444,8 @@ static bool isHuntable(const SpeciesParams &params) {
 
 // ある場所の魚から見た周囲の仲間。
 struct Companions {
-  glm::vec3 homing;    // はぐれた魚が、遠くに見える仲間へ戻る向き (長さ 0〜1)
+  glm::vec3 toward;    // 見えている仲間のいる向き (長さ 0〜1、囲まれていれば0)
+  bool lost;           // はぐれて、仲間がほとんど見えない
   glm::vec3 center;    // 見えている仲間の重心
   float longing;       // もっと仲間のいる所へ寄りたい度合い (0=十分な数がいる)
   float oneSided;      // 仲間が片側に偏って見える度合い (0=囲まれている、1=群れの端)
@@ -464,7 +465,8 @@ static void visitNear(const std::vector<SchoolMassCell> &cells, float centerX,
 }
 
 static Companions lookAround(const SpatialGroup &group, float nearRange,
-                             float sightRange, float schoolSize) {
+                             float sightRange, float schoolSize,
+                             float anxiety) {
   constexpr float kOtherSpeciesRange = 2.5f;
   const float enough = glm::max(schoolSize, 1.0f);
   const float fewCompanions = glm::min(30.0f, 0.5f * enough);
@@ -512,15 +514,22 @@ static Companions lookAround(const SpatialGroup &group, float nearRange,
   lookWithin(nearRange);
   const float longing =
       1.0f - glm::smoothstep(0.5f * enough, enough, seenWeight);
+  const float oneSided =
+      weightSum > 1e-6f ? glm::length(direction) / weightSum : 1.0f;
   // はぐれて仲間がほとんど見えない魚だけ、遠くまで探す。
   const bool lost = seenWeight < fewCompanions;
-  if (lost && sightRange > nearRange) lookWithin(sightRange);
+  if (lost && sightRange > nearRange) {
+    lookWithin(sightRange);
+  } else if (anxiety > 0.05f) {
+    // 怖い思いをした魚は、一緒に逃げた数匹では安心せず、周りの大きな群れを探す。
+    lookWithin(glm::min(2.5f * nearRange, sightRange));
+  }
   if (weightSum <= 1e-6f) {
-    return {glm::vec3(0.0f), group.center, longing, 0.0f, avoidance};
+    return {glm::vec3(0.0f), lost, group.center, longing, oneSided, avoidance};
   }
   direction /= weightSum;
-  return {lost ? direction : glm::vec3(0.0f), group.center + offsets / weightSum,
-          longing, glm::length(direction), avoidance};
+  return {direction, lost, group.center + offsets / weightSum, longing,
+          oneSided, avoidance};
 }
 
 static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
@@ -678,6 +687,7 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
     float speedLimit = params.maxSpeed;
     float speedRate = params.lambda;
     bool coasting = false;
+    float hurry = 0.0f; // 逃げたあと、仲間のもとへ急ぐ度合い
     if (isPredator) {
       if (predatorOnBreak) {
         targetSpeed *= kPredatorRestSpeedScale;
@@ -692,7 +702,10 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
                               (1.0f + along);
       // 尾を振って加速し、そのあと水の抵抗で遅くなりながら惰性で進む。
       float strokeSpeed = calmSpeed;
-      const float glide = params.glide * (1.0f - threat);
+      // 怖い思いをしたあとは惰性で休まず、仲間を追うときは逃げるときに近い速さを出す。
+      const float anxiety = unit->buf->stresses[gIdx];
+      hurry = anxiety * glm::clamp(along / 0.3f, 0.0f, 1.0f);
+      const float glide = params.glide * (1.0f - glm::max(threat, anxiety));
       if (glide > 0.0f) {
         coasting = !isTailBeating(static_cast<uint32_t>(stableId),
                                   params.bodyTailLength - params.bodyHeadLength,
@@ -706,9 +719,10 @@ static void updateBoidKinematics(BoidUnit *unit, int gIdx, float dt,
         }
       }
       speedLimit = params.maxSpeed * glm::max(tuning.escapeSpeedScale, 1.0f);
-      targetSpeed = glm::mix(strokeSpeed, speedLimit, threat);
+      const float urgency = glm::max(threat, 0.8f * hurry);
+      targetSpeed = glm::mix(strokeSpeed, speedLimit, urgency);
       if (targetSpeed > oldSpeed) {
-        speedRate = glm::mix(params.lambda, 5.0f, threat);
+        speedRate = glm::mix(params.lambda, 5.0f, urgency);
       }
     }
     const float speed =
@@ -1022,10 +1036,10 @@ void BoidUnit::applyInterUnitInfluence(BoidUnit *other, float dt) {
           continue;
         }
         const SpeciesParams &preyParams = globalSpeciesParams[sidB];
-        float alertRadius = std::max(preyParams.predatorAlertRadius, 0.0f);
-        if (alertRadius <= 0.0f) {
-          alertRadius = predatorEffectRange;
+        if (!isHuntable(preyParams)) {
+          continue; // 警戒距離が0の種は捕食者を恐れない。
         }
+        const float alertRadius = preyParams.predatorAlertRadius;
         const float alertRadiusSq = alertRadius * alertRadius;
 
         const glm::vec3 fromPredator = soa->positions[idxB] - predatorPos;
@@ -1176,13 +1190,12 @@ void BoidUnit::updateRecursive(float dt, int interactionSlice,
   BoidSimulation &simulation = simulationFor(this);
   const auto &globalSpeciesParams =
       simulation.getSpeciesParamsList();
-  const float referenceStressDecay = BoidUnit::easeOut(
-      kReferenceSimulationStepSeconds);
+  constexpr float kCalmingRate = 0.05f; // 怖い思いをした魚が落ち着く速さ (1/sim sec)
   const TimeStepResponse timeStepResponse{
       alphaForSimulationStep(0.45f, dt),
       retentionForSimulationStep(0.7f, dt),
       alphaForSimulationStep(0.25f, dt),
-      referenceStressDecay * (dt / kReferenceSimulationStepSeconds)};
+      kCalmingRate * dt};
   const bool updateInteraction = dt > 0.0f;
   const float interactionElapsedDt = dt * static_cast<float>(interactionSlices);
   const float interactionStressRiseBlend =
@@ -1582,8 +1595,14 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
       glm::max(leafParams.cohesion, 0.0f);
   const float leafTau = leafParams.tau;
   const SimulationTuningParams &tuning = gSimulationTuning;
+  float groupAnxiety = 0.0f;
+  for (std::size_t index = 0; index < localCount; ++index) {
+    groupAnxiety += buf->stresses[localIndices[index]];
+  }
+  groupAnxiety /= static_cast<float>(std::max<std::size_t>(localCount, 1));
   const Companions companions = lookAround(
-      group, leafCohesionRange, tuning.schoolSightRange, leafParams.schoolSize);
+      group, leafCohesionRange, tuning.schoolSightRange, leafParams.schoolSize,
+      groupAnxiety);
   const glm::vec3 seenSchoolCenter = companions.center;
   // 遊泳域の端では、個体ごとではなく見えている仲間のまとまりごとに向きを変える。
   glm::vec3 boundarySteer(0.0f);
@@ -1657,7 +1676,19 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
                       glm::smoothstep(0.15f, 2.0f, schoolDistance));
       }
     }
-    const glm::vec3 homing = companions.homing * selfParams.schoolCohesion;
+    // 恐怖は、仲間に囲まれるとすぐ収まり、孤立している間は続く (社会的緩衝)。
+    constexpr float kReassuringRate = 0.8f; // 囲まれた魚が落ち着く速さ (1/sim sec)
+    buf->stresses[gIdx] = glm::max(
+        buf->stresses[gIdx] - kReassuringRate * elapsedDt *
+                                  (1.0f - glm::smoothstep(0.35f, 0.75f, companions.oneSided)),
+        0.0f);
+    // はぐれた魚と、怖い思いをして孤立した魚は、仲間のいる方へ急いで戻る。
+    constexpr float kRegroupPull = 6.0f; // 怖い思いをした魚が仲間に引かれる強さ (普段比)
+    const glm::vec3 homing =
+        companions.toward *
+        (selfParams.schoolCohesion *
+         (companions.lost ? 1.0f
+                          : kRegroupPull * buf->stresses[gIdx] * companions.longing));
     const auto schoolCohesionAt = [&](float fullness) {
       // 近くに仲間がいても、片側にしかいなければ群れの端なので中へ引かれる。
       constexpr float kDensePull = 0.1f; // 仲間に囲まれた魚に残る引力
