@@ -56,7 +56,7 @@ export const DEFAULT_SPECIES = [
     // 画面ガワの初期値（画像の値）
     cohesion: 0.5, // 凝集
     cohesionRange: 4, // 凝集範囲
-    separation: 0.7, // 分離
+    separation: 1, // 分離
     separationRange: 0.25, // 分離範囲
     alignment: 12, // 整列
     alignmentRange: 1, // 整列範囲
