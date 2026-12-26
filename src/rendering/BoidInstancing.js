@@ -61,8 +61,12 @@ vec4 spineAt(float z) {
 }`;
 // GPU へ送る1匹分の並び: 位置(3) 尾の位相(1) 向き(4) 振れ幅・曲がり・種番号・個体差(4)
 const INSTANCE_STRIDE = 12;
-// 次のフレームまで覚えておく1匹分の並び: 速度(3) 曲がり(1) 尾の位相(1) 描いた組(1、0=未設定 1=近 2=遠) 推力(1)
-const MEMORY_STRIDE = 7;
+// 次のフレームまで覚えておく、泳いで見える魚1匹分の並び: 速度(3) 曲がり(1) 尾の位相(1) 推力(1)
+const MEMORY_STRIDE = 6;
+// 前のフレームでの描き方。遠くの動かない魚は、重い泳ぎの記憶に触れずこれだけを見る。
+const NEAR = 1;
+const FAR = 2;
+const SWIMMING = 4;
 
 /**
  * Boid のインスタンシング描画管理クラス。
@@ -213,7 +217,7 @@ export class BoidInstancing {
     const currentIndex = this.bufferCursor;
     this.bufferCursor = (currentIndex + 1) % this.tripleBufferSize;
 
-    const memory = this.memoryFor(count);
+    const { memory, drawn } = this.memoryFor(count);
     const lanes = this.getLanes();
     for (const lane of lanes) this.beginWrite(lane, currentIndex);
 
@@ -240,7 +244,7 @@ export class BoidInstancing {
     for (let i = 0; i < count; i++) {
       const i3 = i * 3;
       const i4 = i * 4;
-      const m = stableIds[i] * MEMORY_STRIDE;
+      const id = stableIds[i];
       const species = speciesIds[i];
       const group = speciesGroups[species];
       if (!group) continue;
@@ -252,21 +256,24 @@ export class BoidInstancing {
       const dy = py - camY;
       const dz = pz - camZ;
       const distSq = dx * dx + dy * dy + dz * dz;
-      const isNear = distSq < nearSq[species] || (keepNear && memory[m + 5] !== 2);
-      memory[m + 5] = isNear ? 1 : 2;
+      const isNear = distSq < nearSq[species] || (keepNear && !(drawn[id] & FAR));
 
-      const vx = velocities[i3];
-      const vy = velocities[i3 + 1];
-      const vz = velocities[i3 + 2];
       let amplitude = 0;
       let bend = 0;
-      if (swimEnabled && (isNear || distSq < midSq[species])) {
+      let phase = 0;
+      const swims = swimEnabled && (isNear || distSq < midSq[species]);
+      if (swims) {
+        const m = id * MEMORY_STRIDE;
+        const vx = velocities[i3];
+        const vy = velocities[i3 + 1];
+        const vz = velocities[i3 + 2];
         const motion = speciesMotion[species];
         const speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
         // 前フレームからの水平の向きの変化。1フレーム分は小さいので角度を正接で近似する。
-        const oldX = memory[m];
-        const oldY = memory[m + 1];
-        const oldZ = memory[m + 2];
+        const wasSwimming = drawn[id] & SWIMMING;
+        const oldX = wasSwimming ? memory[m] : vx;
+        const oldY = wasSwimming ? memory[m + 1] : vy;
+        const oldZ = wasSwimming ? memory[m + 2] : vz;
         const cross = oldZ * vx - oldX * vz;
         const dot = oldX * vx + oldY * vy + oldZ * vz;
         let angle = dot > 1e-10 ? cross / dot : cross > 0 ? maxTurn : cross < 0 ? -maxTurn : 0;
@@ -286,17 +293,19 @@ export class BoidInstancing {
         let thrust = (acceleration / WATER_DRAG + speed) * motion.effort;
         if (thrust < 0) thrust = 0;
         else if (thrust > 4) thrust = 4;
-        thrust = memory[m + 6] + (thrust - memory[m + 6]) * thrustBlend;
-        memory[m + 6] = thrust;
+        thrust = memory[m + 5] + (thrust - memory[m + 5]) * thrustBlend;
+        memory[m + 5] = thrust;
         const stroke = Math.sqrt(thrust);
         amplitude = TAIL_AMPLITUDE * Math.min(stroke, 1.4);
         // 速いほど速く尾を振る。位相を積算し、速度が変わっても尾の位置を飛ばさない。
-        const phase = memory[m + 4] + phaseStep * (pace + 0.2) * Math.min(0.2 + stroke, 1);
-        memory[m + 4] = phase < FULL_TURN ? phase : phase % FULL_TURN;
+        phase = memory[m + 4] + phaseStep * (pace + 0.2) * Math.min(0.2 + stroke, 1);
+        if (phase >= FULL_TURN) phase %= FULL_TURN;
+        memory[m] = vx;
+        memory[m + 1] = vy;
+        memory[m + 2] = vz;
+        memory[m + 4] = phase;
       }
-      memory[m] = vx;
-      memory[m + 1] = vy;
-      memory[m + 2] = vz;
+      drawn[id] = (isNear ? NEAR : FAR) | (swims ? SWIMMING : 0);
 
       const lane = isNear ? group.near : group.far;
       // モデルが届くまでと、設定変更から再初期化までの間は描かない。
@@ -308,7 +317,7 @@ export class BoidInstancing {
       data[w] = px;
       data[w + 1] = py;
       data[w + 2] = pz;
-      data[w + 3] = memory[m + 4];
+      data[w + 3] = phase;
       data[w + 4] = orientations[i4];
       data[w + 5] = orientations[i4 + 1];
       data[w + 6] = orientations[i4 + 2];
@@ -316,7 +325,7 @@ export class BoidInstancing {
       data[w + 8] = amplitude;
       data[w + 9] = bend;
       data[w + 10] = species;
-      data[w + 11] = ((stableIds[i] * 0.618034) % 1) * 2 - 1;
+      data[w + 11] = ((id * 0.618034) % 1) * 2 - 1;
     }
 
     for (const lane of lanes) this.endWrite(lane, currentIndex);
@@ -458,11 +467,12 @@ diffuseColor.rgb *= vSpeciesTint;`
   memoryFor(count) {
     if (this.memory?.length !== count * MEMORY_STRIDE) {
       this.memory = new Float32Array(count * MEMORY_STRIDE);
+      this.drawn = new Uint8Array(count);
       for (let i = 4; i < this.memory.length; i += MEMORY_STRIDE) {
         this.memory[i] = Math.random() * FULL_TURN;
       }
     }
-    return this.memory;
+    return this;
   }
 
   dispose() {
@@ -477,7 +487,7 @@ diffuseColor.rgb *= vSpeciesTint;`
     for (const group of this.groups.values()) group.near = group.far = null;
     this.instancingMaterials.clear();
     this.bufferCursor = 0;
-    this.memory = null;
+    this.memory = this.drawn = null;
     this.scene = null;
   }
 }
