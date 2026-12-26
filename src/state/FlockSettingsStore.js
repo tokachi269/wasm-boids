@@ -2,10 +2,11 @@ import { reactive, computed, toRaw } from 'vue';
 
 const STORAGE_KEY = 'boids_settings';
 // 設定キャッシュ互換性（メジャーバージョン）
-// - 重大な挙動変更（パラメータの意味変更/追加/削除）が入った場合に +1 する。
+// - 重大な挙動変更（パラメータの意味変更/追加/削除）や、保存済みの設定を新しい既定値へ
+//   置き換えたい場合に +1 する。既定値を直しただけなら上げず、利用者の設定を残す。
 // - メジャーが一致しない（または未保存=旧ユーザ）場合は、localStorage の設定を使わず
 //   デフォルト設定で上書きし、再アクセス時の「変な動き」を防ぐ。
-const SETTINGS_SCHEMA_MAJOR_VERSION = 14;
+const SETTINGS_SCHEMA_MAJOR_VERSION = 15;
 const STORAGE_VERSION_KEY = 'boids_settings_schema_major';
 const DEFAULT_SPECIES_FALLBACK = {
   species: 'Species',
