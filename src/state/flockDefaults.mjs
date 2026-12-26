@@ -56,7 +56,7 @@ export const DEFAULT_SPECIES = [
     // 画面ガワの初期値（画像の値）
     cohesion: 0.5, // 凝集
     cohesionRange: 4, // 凝集範囲
-    separation: 2, // 分離
+    separation: 0.7, // 分離
     separationRange: 0.25, // 分離範囲
     alignment: 12, // 整列
     alignmentRange: 1, // 整列範囲
@@ -65,9 +65,9 @@ export const DEFAULT_SPECIES = [
     maxNeighbors: 4, // 最大近傍数
     torqueStrength: 3, // 回転トルク。小さいほど旋回が尾を引く
     horizontalTorque: 0.026, // 水平化トルク
-    lambda: 1, // 巡航速度へ戻る速さ
+    lambda: 0.54, // 巡航速度へ戻る速さ
     tau: 0.4, // 記憶時間
-    predatorAlertRadius: 2.0, // 捕食者を察知して逃避を始める距離
+    predatorAlertRadius: 2.5, // 捕食者を察知して逃避を始める距離
     schoolCohesion: 3, // 群れの端にいる魚が内側へ向く強さ
     schoolSize: 100000, // 周りにこの数の仲間が見えれば、それ以上は集まろうとしない
     wander: 0, // 自分から向きを変えるゆらぎの大きさ
@@ -216,15 +216,15 @@ export const DEFAULT_SPECIES = [
 ];
 
 export const DEFAULT_TUNING = {
-  threatDecay: 0.25, // 脅威減衰速度（内部時計は実時間の5倍）
+  threatDecay: 0.2, // 脅威減衰速度（内部時計は実時間の5倍）
   maxEscapeWeight: 0.7, // 逃避方向の最大割合（0〜1）
-  baseEscapeStrength: 4.0, // 逃避舵取り強度（目標速度へ寄せる強さ）
+  baseEscapeStrength: 7, // 逃避舵取り強度（目標速度へ寄せる強さ）
   schoolSightRange: 23, // はぐれた魚が仲間を見つけられる距離
   interactionStepFrames: 2,
-  alarmRelay: 0.7, // 近傍へ伝わる警戒の割合
+  alarmRelay: 0.8, // 近傍へ伝わる警戒の割合
   startleInterval: 5, // 自発的な驚きの平均間隔（秒）
-  escapeSpeedScale: 2.3, // 逃避時の速度倍率
+  escapeSpeedScale: 2, // 逃避時の速度倍率
   softBoundaryRadius: 32, // 遊泳域の外縁
   softBoundaryStart: 20, // ここから中心へ向きを変え始める
-  softBoundarySteer: 8,
+  softBoundarySteer: 6,
 };
