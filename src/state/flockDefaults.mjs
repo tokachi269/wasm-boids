@@ -216,14 +216,14 @@ export const DEFAULT_SPECIES = [
 ];
 
 export const DEFAULT_TUNING = {
-  threatDecay: 0.2, // 脅威減衰速度（内部時計は実時間の5倍）
+  threatDecay: 0.1, // 脅威減衰速度（内部時計は実時間の5倍）
   maxEscapeWeight: 0.7, // 逃避方向の最大割合（0〜1）
-  baseEscapeStrength: 7, // 逃避舵取り強度（目標速度へ寄せる強さ）
+  baseEscapeStrength: 8, // 逃避舵取り強度（目標速度へ寄せる強さ）
   schoolSightRange: 23, // はぐれた魚が仲間を見つけられる距離
   interactionStepFrames: 2,
-  alarmRelay: 0.8, // 近傍へ伝わる警戒の割合
+  alarmRelay: 0.75, // 近傍へ伝わる警戒の割合
   startleInterval: 5, // 自発的な驚きの平均間隔（秒）
-  escapeSpeedScale: 2, // 逃避時の速度倍率
+  escapeSpeedScale: 1.8, // 逃避時の速度倍率
   softBoundaryRadius: 32, // 遊泳域の外縁
   softBoundaryStart: 20, // ここから中心へ向きを変え始める
   softBoundarySteer: 6,
