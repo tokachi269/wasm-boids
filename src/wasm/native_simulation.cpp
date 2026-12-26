@@ -194,11 +194,9 @@ std::vector<SpeciesParams> NativeSimulation::getDefaultSettings() const {
   boids.lambda = 1.0f;
   boids.tau = 1.0f;
   boids.horizontalTorque = 0.02f;
-  boids.torqueStrength = 10.0f;
   boids.fieldOfViewDeg = 180.0f;
   boids.predatorAlertRadius = 1.0f;
   boids.isPredator = false;
-  boids.densityReturnStrength = 50.0f;
   
   defaults.push_back(boids);
 
@@ -221,7 +219,6 @@ std::vector<SpeciesParams> NativeSimulation::getDefaultSettings() const {
   predator.lambda = 0.05f;
   predator.tau = 1.0f;
   predator.horizontalTorque = 0.022f;
-  predator.torqueStrength = 0.0f;
   predator.predatorAlertRadius = 0.8f;
   predator.isPredator = true;
 
@@ -528,10 +525,11 @@ void NativeSimulation::runBenchmark() {
   }
   const auto locality = world_.localityStats();
   output << "},\"locality\":{";
-  static constexpr const char *kLocalityNames[] = {"same_leaf", "external"};
+  static constexpr const char *kLocalityNames[] = {
+      "cached_same_group", "cached_cross_group", "external"};
   static constexpr const char *kBucketNames[] = {"le_1", "le_4", "le_16",
                                                   "le_64", "le_256", "gt_256"};
-  for (int kind = 0; kind < 2; ++kind) {
+  for (int kind = 0; kind < BoidSimulation::kLocalityKindCount; ++kind) {
     if (kind != 0) output << ',';
     const double meanDistance = locality.samples[kind] > 0
                                     ? static_cast<double>(locality.distanceSum[kind]) /
@@ -551,10 +549,6 @@ void NativeSimulation::runBenchmark() {
   const auto diagnostics = world_.interactionDiagnostics();
   output << "},\"interaction_diagnostics\":{"
          << "\"boids_processed\":" << diagnostics.boidsProcessed
-         << ",\"school_candidates_visited\":" << diagnostics.schoolCandidatesVisited
-         << ",\"school_candidates_eligible\":" << diagnostics.schoolCandidatesEligible
-         << ",\"school_associations\":" << diagnostics.schoolAssociations
-         << ",\"school_influence_positive\":" << diagnostics.schoolInfluencePositive
          << ",\"cached_entries_validated\":" << diagnostics.cachedEntriesValidated
          << ",\"cached_entries_removed\":" << diagnostics.cachedEntriesRemoved
          << ",\"leaf_candidates_checked\":" << diagnostics.leafCandidatesChecked
@@ -577,7 +571,6 @@ void NativeSimulation::runBenchmark() {
          << ",\"penetration_tests\":" << diagnostics.penetrationTests
          << ",\"penetrations\":" << diagnostics.penetrations
          << ",\"forward_normalizations\":" << diagnostics.forwardNormalizations
-         << ",\"school_distance_square_roots\":" << diagnostics.schoolDistanceSquareRoots
          << ",\"neighbor_distance_square_roots\":" << diagnostics.neighborDistanceSquareRoots
          << ",\"force_normalizations\":" << diagnostics.forceNormalizations
          << ",\"neighbor_count_histogram\":[";

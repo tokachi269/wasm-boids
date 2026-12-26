@@ -853,12 +853,15 @@ void BoidSimulation::build() {
   std::vector<int> indices(buf.positions.size());
   std::iota(indices.begin(), indices.end(), 0);
 
-  buildRecursive(root, indices);
+  std::vector<int> scratch;
+  buildRecursive(root, indices, scratch);
   // printTree(root, 0);
   setRenderPointersToReadBuffers();
 }
 
-void BoidSimulation::buildRecursive(BoidUnit *node, const std::vector<int> &indices) {
+// indices は子へ渡す順に並べ替えられる。scratch は再帰全体で使い回す。
+void BoidSimulation::buildRecursive(BoidUnit *node, std::span<int> indices,
+                                    std::vector<int> &scratch) {
 
   // 既存の children をクリア
   node->children.clear();
@@ -875,7 +878,7 @@ void BoidSimulation::buildRecursive(BoidUnit *node, const std::vector<int> &indi
 
   // 末端ノード（葉）の処理
   if ((int)indices.size() <= maxBoidsPerUnit) {
-    node->indices = indices;
+    node->indices.assign(indices.begin(), indices.end());
 
     // 種が 1 種類かどうかを判定
     int firstSpeciesId = buf.speciesIds[indices[0]];
@@ -941,58 +944,47 @@ void BoidSimulation::buildRecursive(BoidUnit *node, const std::vector<int> &indi
   for (int k = 0; k < 3; ++k)
     mean[k] /= indices.size();
 
+  float minVal[3] = {FLT_MAX, FLT_MAX, FLT_MAX};
+  float maxVal[3] = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
   for (int i : indices) {
     const glm::vec3 &p = buf.positions[i];
-    var[0] += (p.x - mean[0]) * (p.x - mean[0]);
-    var[1] += (p.y - mean[1]) * (p.y - mean[1]);
-    var[2] += (p.z - mean[2]) * (p.z - mean[2]);
+    for (int k = 0; k < 3; ++k) {
+      var[k] += (p[k] - mean[k]) * (p[k] - mean[k]);
+      minVal[k] = std::min(minVal[k], p[k]);
+      maxVal[k] = std::max(maxVal[k], p[k]);
+    }
   }
   int axis = (var[1] > var[0]) ? 1 : 0;
   if (var[2] > var[axis])
     axis = 2;
 
-  // 線形パーティション処理（ソート回避）
-  std::vector<int> left, right;
-
-  // 軸に沿った最小値と最大値を求める
-  float minVal = FLT_MAX, maxVal = -FLT_MAX;
-  for (int i : indices) {
-    const glm::vec3 &p = buf.positions[i];
-    float val = (axis == 0) ? p.x : (axis == 1) ? p.y : p.z;
-    minVal = std::min(minVal, val);
-    maxVal = std::max(maxVal, val);
-  }
-
   // 中点で分割
-  float midVal = (minVal + maxVal) * 0.5f;
-
-  // 線形パーティション
-  for (int i : indices) {
-    const glm::vec3 &p = buf.positions[i];
-    float val = (axis == 0) ? p.x : (axis == 1) ? p.y : p.z;
-    if (val < midVal) {
-      left.push_back(i);
-    } else {
-      right.push_back(i);
-    }
-  }
+  const float midVal = (minVal[axis] + maxVal[axis]) * 0.5f;
+  const auto isLeft = [&](int i) { return buf.positions[i][axis] < midVal; };
+  std::size_t leftCount = std::count_if(indices.begin(), indices.end(), isLeft);
+  const std::size_t rightCount = indices.size() - leftCount;
 
   // 極端な偏りの場合のフォールバック（50/50に近い分割を強制）
-  if (left.empty() || right.empty() || (left.size() > indices.size() * 0.8f) ||
-      (right.size() > indices.size() * 0.8f)) {
+  if (leftCount == 0 || rightCount == 0 || leftCount > indices.size() * 0.8f ||
+      rightCount > indices.size() * 0.8f) {
     // nth_elementで中央値分割
-    std::vector<int> sorted = indices;
-    std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2,
-                     sorted.end(), [this, axis](int a, int b) {
-                       const glm::vec3 &pa = buf.positions[a];
-                       const glm::vec3 &pb = buf.positions[b];
-                       return (axis == 0)   ? pa.x < pb.x
-                              : (axis == 1) ? pa.y < pb.y
-                                            : pa.z < pb.z;
+    leftCount = indices.size() / 2;
+    std::nth_element(indices.begin(), indices.begin() + leftCount,
+                     indices.end(), [&](int a, int b) {
+                       return buf.positions[a][axis] < buf.positions[b][axis];
                      });
-    std::size_t mid = sorted.size() / 2;
-    left.assign(sorted.begin(), sorted.begin() + mid);
-    right.assign(sorted.begin() + mid, sorted.end());
+  } else {
+    // 左右それぞれの元の並びを保つ。
+    scratch.clear();
+    auto nextLeft = indices.begin();
+    for (int i : indices) {
+      if (isLeft(i)) {
+        *nextLeft++ = i;
+      } else {
+        scratch.push_back(i);
+      }
+    }
+    std::copy(scratch.begin(), scratch.end(), nextLeft);
   }
 
   auto *leftChild = getUnitFromPool();
@@ -1005,8 +997,8 @@ void BoidSimulation::buildRecursive(BoidUnit *node, const std::vector<int> &indi
   node->children.push_back(leftChild);
   node->children.push_back(rightChild);
 
-  buildRecursive(leftChild, left);
-  buildRecursive(rightChild, right);
+  buildRecursive(leftChild, indices.first(leftCount), scratch);
+  buildRecursive(rightChild, indices.subspan(leftCount), scratch);
 
   node->speciesId = -1; // 内部ノードは種を持たない
   node->computeBoundingSphere();
@@ -1031,15 +1023,10 @@ void BoidSimulation::update(float dt) {
   const float safeDt = glm::clamp(dt, 0.0f, 0.1f);
   simulationTimeSeconds_ += safeDt;
   const float simulationStepDt = safeDt * 5.0f;
-  const int interactionStepFrames =
+  const int interactionSlices =
       std::clamp(gSimulationTuning.interactionStepFrames, 1, 4);
-  bool shouldUpdateInteraction = false;
-  if (safeDt > 0.0f) {
-    interactionDtAccumulator_ += simulationStepDt;
-    shouldUpdateInteraction =
-        (interactionFrameCounter_ % interactionStepFrames) == 0;
-    ++interactionFrameCounter_;
-  }
+  const int interactionSlice = interactionFrameCounter_ % interactionSlices;
+  if (safeDt > 0.0f) ++interactionFrameCounter_;
 
   if (behaviorInspectorIndex_ >= 0) {
     behaviorInspectorBuffer_.fill(0.0f);
@@ -1057,16 +1044,15 @@ void BoidSimulation::update(float dt) {
     updateSpeciesEnvelopes();
   }
 
+  spreadStartle();
+
   // 木構造全体を再帰的に更新
   const auto updateRecursiveStart = PhaseClock::now();
   if (root) {
     try {
       setRenderPointersToReadBuffers();
-      root->updateRecursive(simulationStepDt, shouldUpdateInteraction,
-                            interactionDtAccumulator_);
-      if (shouldUpdateInteraction) {
-        interactionDtAccumulator_ = 0.0f;
-      }
+      root->updateRecursive(simulationStepDt, interactionSlice,
+                            interactionSlices);
       if (safeDt > 0.0f) {
         setRenderPointersToWriteBuffers();
         buf.swapReadWrite();
@@ -1079,6 +1065,9 @@ void BoidSimulation::update(float dt) {
     }
   } else {
     setRenderPointersToReadBuffers();
+  }
+  if (safeDt > 0.0f && interactionSlice == 0) {
+    ++interactionUpdateCount_;
   }
   recordPhase(Phase::UpdateRecursive, updateRecursiveStart, root ? 1 : 0);
 
@@ -1189,6 +1178,50 @@ void BoidSimulation::update(float dt) {
 
 }
 
+// 捕食者がいなくても、ときどき1匹が驚く。隣の反転を見た魚が次々に反応し、
+// 驚きは泳ぐ速さよりずっと速く広がるので、周囲の一帯がほぼ同時に向きを変える。
+void BoidSimulation::spreadStartle() {
+  const float interval = gSimulationTuning.startleInterval;
+  if (!(interval > 0.0f) || gSimulationTuning.maxEscapeWeight <= 0.0f ||
+      buf.positions.empty()) {
+    startle_.reach = 0.0f;
+    return;
+  }
+  if (simulationTimeSeconds_ >= nextStartleSeconds_) {
+    std::uniform_real_distribution<float> unit(-1.0f, 1.0f);
+    nextStartleSeconds_ = simulationTimeSeconds_ +
+                          interval * (1.0f + 0.6f * unit(startleRandom_));
+    std::uniform_int_distribution<std::size_t> pick(0, buf.positions.size() - 1);
+    const std::size_t index = pick(startleRandom_);
+    startle_.reach = 0.0f;
+    if (!speciesParams_[buf.speciesIds[index]].isPredator) {
+      const glm::vec3 direction(unit(startleRandom_), 0.4f * unit(startleRandom_),
+                                unit(startleRandom_));
+      startle_.speciesId = buf.speciesIds[index];
+      startle_.origin = buf.positions[index];
+      startle_.reach = 2.5f + 1.0f * unit(startleRandom_);
+      startle_.front = 0.0f;
+      // 最初の1匹が避けた相手のいる側。周囲の魚もそこから離れる。
+      startle_.threat = startle_.origin -
+          direction * (startle_.reach / glm::max(glm::length(direction), 1e-3f));
+    }
+  }
+  if (startle_.front >= startle_.reach) return;
+  constexpr float kWaveStep = 0.3f; // 1フレームに進む距離
+  const float next = startle_.front + kWaveStep;
+  for (std::size_t i = 0; i < buf.positions.size(); ++i) {
+    if (buf.speciesIds[i] != startle_.speciesId) continue;
+    const float distance = glm::distance(buf.positions[i], startle_.origin);
+    if (distance < startle_.front || distance >= next) continue;
+    const float strength =
+        1.0f - glm::smoothstep(0.4f * startle_.reach, startle_.reach, distance);
+    buf.predatorThreats[i] = glm::max(buf.predatorThreats[i], strength);
+    buf.predatorInfluences[i] +=
+        glm::normalize(buf.positions[i] - startle_.threat + glm::vec3(1e-5f)) * strength;
+  }
+  startle_.front = next;
+}
+
 void BoidSimulation::resetPhaseTimings() {
   phaseTimings_ = {};
   parallelTimings_ = {};
@@ -1254,7 +1287,7 @@ void BoidSimulation::recordParallelTimings(int phase,
 
 void BoidSimulation::beginLocalitySample() {
   localitySamplingEnabled_.store(false, std::memory_order_relaxed);
-  for (int kind = 0; kind < 2; ++kind) {
+  for (int kind = 0; kind < kLocalityKindCount; ++kind) {
     localityDistanceSum_[kind].store(0, std::memory_order_relaxed);
     localitySamples_[kind].store(0, std::memory_order_relaxed);
     for (int bucket = 0; bucket < 6; ++bucket) {
@@ -1266,7 +1299,7 @@ void BoidSimulation::beginLocalitySample() {
 
 BoidSimulation::LocalityStats BoidSimulation::getLocalityStats() const {
   LocalityStats result{};
-  for (int kind = 0; kind < 2; ++kind) {
+  for (int kind = 0; kind < kLocalityKindCount; ++kind) {
     result.distanceSum[kind] =
         localityDistanceSum_[kind].load(std::memory_order_relaxed);
     result.samples[kind] =
@@ -1279,9 +1312,12 @@ BoidSimulation::LocalityStats BoidSimulation::getLocalityStats() const {
   return result;
 }
 
-void BoidSimulation::recordNeighborIndexDistance(bool external, int selfIndex,
+void BoidSimulation::recordNeighborIndexDistance(int kind, int selfIndex,
                                                  int neighborIndex) {
   if (!localitySamplingEnabled_.load(std::memory_order_relaxed)) {
+    return;
+  }
+  if (kind < 0 || kind >= kLocalityKindCount) {
     return;
   }
   const uint64_t distance = static_cast<uint64_t>(
@@ -1299,7 +1335,6 @@ void BoidSimulation::recordNeighborIndexDistance(bool external, int selfIndex,
   } else if (distance <= 256) {
     bucket = 4;
   }
-  const int kind = external ? 1 : 0;
   localityBuckets_[kind][bucket].fetch_add(1, std::memory_order_relaxed);
   localityDistanceSum_[kind].fetch_add(distance, std::memory_order_relaxed);
   localitySamples_[kind].fetch_add(1, std::memory_order_relaxed);
@@ -1343,9 +1378,11 @@ void BoidSimulation::initializeBoids(
     float velRange) {
   frameCount = 0;
   simulationTimeSeconds_ = 0.0f;
+  startleRandom_.seed(randomSeed_ + 1u);
+  nextStartleSeconds_ = 0.0f;
   clusterUpdateDtAccumulator_ = 0.0f;
-  interactionDtAccumulator_ = 0.0f;
   interactionFrameCounter_ = 0;
+  interactionUpdateCount_ = 0;
   simulationDtAccumulator_ = 0.0f;
   auto &globalSpeciesParams = speciesParams_;
   // globalSpeciesParams を更新
@@ -1373,6 +1410,7 @@ void BoidSimulation::initializeBoids(
   std::fill(buf.obstacleAvoidanceIds.begin(), buf.obstacleAvoidanceIds.end(),
             -1);
   std::fill(buf.stresses.begin(), buf.stresses.end(), 0.0f);
+  std::fill(buf.predatorThreats.begin(), buf.predatorThreats.end(), 0.0f);
   std::fill(buf.predatorTargetIndices.begin(), buf.predatorTargetIndices.end(), -1);
   std::fill(buf.predatorTargetTimers.begin(), buf.predatorTargetTimers.end(), 0.0f);
   std::fill(buf.predatorRestTimers.begin(), buf.predatorRestTimers.end(), 0.0f);
@@ -1417,7 +1455,10 @@ void BoidSimulation::initializeBoids(
     if (speciesCount > 0) {
       const glm::vec3 meanVelocity = speciesVelocitySum / float(speciesCount);
       for (int i = 0; i < speciesCount; ++i) {
-        buf.velocities[speciesBegin + i] -= meanVelocity;
+        // 向きは乱数のまま、速さだけ最初から巡航速度にする。
+        glm::vec3 &velocity = buf.velocities[speciesBegin + i];
+        velocity -= meanVelocity;
+        velocity *= species.maxSpeed / glm::max(glm::length(velocity), 1e-6f);
       }
     }
   }
@@ -1436,7 +1477,8 @@ void BoidSimulation::initializeBoids(
 
   std::vector<int> indices(totalCount);
   std::iota(indices.begin(), indices.end(), 0);
-  buildRecursive(root, indices);
+  std::vector<int> scratch;
+  buildRecursive(root, indices, scratch);
 
   // BoidメモリーとActiveNeighborsを初期化
   initializeBoidMemories(globalSpeciesParams);
@@ -1454,6 +1496,7 @@ void BoidSimulation::setFlockSize(int newSize, float posRange, float velRange) {
     buf.velocities.resize(newSize);
     buf.velocitiesWrite.resize(newSize);
     buf.accelerations.resize(newSize);
+    buf.angularVelocities.resize(newSize);
     buf.obstacleAvoidanceTangents.resize(newSize);
     buf.obstacleAvoidanceIds.resize(newSize, -1);
     buf.ids.resize(newSize);
@@ -1485,6 +1528,7 @@ void BoidSimulation::setFlockSize(int newSize, float posRange, float velRange) {
       buf.velocities.push_back(vel);
       buf.velocitiesWrite.push_back(vel);
       buf.accelerations.push_back(glm::vec3(0.0f));
+      buf.angularVelocities.push_back(glm::vec3(0.0f));
       buf.obstacleAvoidanceTangents.push_back(glm::vec3(0.0f));
       buf.obstacleAvoidanceIds.push_back(-1);
       buf.ids.push_back(i);
@@ -1664,6 +1708,7 @@ bool BoidSimulation::validateReorderedState(const SoABuffers &before) const {
       !samePermuted(before.obstacleAvoidanceIds, buf.obstacleAvoidanceIds) ||
       !samePermuted(before.orientations, buf.orientations) ||
       !samePermuted(before.predatorInfluences, buf.predatorInfluences) ||
+      !samePermuted(before.angularVelocities, buf.angularVelocities) ||
       !samePermuted(before.ids, buf.ids) ||
       !samePermuted(before.stresses, buf.stresses) ||
       !samePermuted(before.speciesIds, buf.speciesIds) ||
@@ -1812,6 +1857,7 @@ bool BoidSimulation::reorderStorageByLeafOrder() {
           reorderScratch_.obstacleAvoidanceTangents);
   permute(buf.obstacleAvoidanceIds, reorderScratch_.obstacleAvoidanceIds);
   permute(buf.predatorInfluences, reorderScratch_.predatorInfluences);
+  permute(buf.angularVelocities, reorderScratch_.angularVelocities);
   permute(buf.ids, reorderScratch_.ids);
   permute(buf.stresses, reorderScratch_.stresses);
   permute(buf.speciesIds, reorderScratch_.speciesIds);

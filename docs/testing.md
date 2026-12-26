@@ -9,7 +9,8 @@
 | 文書のみ | `git diff --check`、link/commandの目視確認 |
 | Vue / Three.js / shader | `npm run vue:build`、Release相当のローカル画面、Console/WebGL error確認 |
 | WASM interface / build設定 | `npm run build-wasm:dev` と `npm run build-wasm:prod`、ブラウザ起動 |
-| シミュレーション挙動 | native Release build、変更前後の1 task checksum一致、WASM build |
+| シミュレーション挙動を変えない変更 | native Release build、変更前後の1 task checksum一致、WASM build |
+| シミュレーション挙動の意図的な変更 | native Release build、`npm run evaluate`の変更前後比較、同一条件2回の1 task checksum一致（再現性）、WASM build、実画面 |
 | 性能最適化 | 上記checksumに加え `scripts/bench.md` と同条件のA/B測定 |
 | deploy | `npm run build`、ローカル画面確認、deploy後の公開URL確認 |
 
@@ -42,7 +43,8 @@
 
 - 水面方向に背景mesh由来の水平線がない。
 - 海底方向にPlaneの四角いdepth境界またはalphaTestの切断線がない。
-- Plane中心は見え、外周はalphaで背景へ連続的に遷移する。
+- 海底は遠くほど霞み、外周は背景へ連続的に遷移する。
+- 魚の泳ぐ範囲で砂丘と岩が魚の避ける平面より上へ出ず、魚が埋まらない。
 - 海底色にも距離・深度に応じた水中媒質が適用される。
 - 魚、粒子、地面、背景の前後関係が破綻しない。
 - Consoleに新しいerrorやshader compile/link errorがない。
@@ -57,6 +59,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-native-benchmark
 ```
 
 変更前後でchecksumが一致しない場合、性能が改善していても採用しない。演算順変更を「誤差」として自動承認しない。4 taskは性能参考値であり、現状のビット一致判定には使わない。
+
+## Behavior score
+
+`npm run evaluate`は収束、孤立、遊泳域、逃避、警戒の伝播などを採点する。回転や分裂は規則の結果として記録するだけで、採点しない。群れの形は匹数で大きく変わるため、`--count=20000`でも確認する。点数は退行の検出と候補の絞り込みに使い、見た目の合格判定には使わない。目標範囲を変えて点数を上げた場合は、挙動の改善として報告しない。
 
 ## Release browser proof
 

@@ -6,30 +6,13 @@ const publicBase = (process.env.BASE_URL || '/').replace(/\/*$/, '/');
 const wasmPublicBase = `${publicBase}static/js`;
 const wasmJsUrl = `${wasmPublicBase}/wasm_boids.js`;
 const wasmBinaryUrl = `${wasmPublicBase}/wasm_boids.wasm`;
-const controlledIsolationReloadKey = 'wasmBoidsControlledIsolationReloadAttempted';
-
-function waitForServiceWorkerController() {
-    if (navigator.serviceWorker.controller) {
-        return Promise.resolve();
-    }
-
-    return new Promise((resolve, reject) => {
-        const timeoutId = window.setTimeout(() => {
-            navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
-            reject(new Error('The COOP/COEP service worker did not take control of the page.'));
-        }, 10000);
-        const onControllerChange = () => {
-            window.clearTimeout(timeoutId);
-            navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
-            resolve();
-        };
-        navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
-    });
-}
+const isolationReloadCountKey = 'wasmBoidsIsolationReloadCount';
+// coi-serviceworker.js 自身の再読み込みと重なると1回では足りないことがある。
+const MAX_ISOLATION_RELOADS = 3;
 
 async function ensureCrossOriginIsolation() {
     if (window.crossOriginIsolated) {
-        window.sessionStorage.removeItem(controlledIsolationReloadKey);
+        window.sessionStorage.removeItem(isolationReloadCountKey);
         return true;
     }
 
@@ -41,14 +24,15 @@ async function ensureCrossOriginIsolation() {
     if (!registration.active) {
         throw new Error('The COOP/COEP service worker did not become active.');
     }
-    await waitForServiceWorkerController();
 
-    if (window.sessionStorage.getItem(controlledIsolationReloadKey)) {
-        window.sessionStorage.removeItem(controlledIsolationReloadKey);
-        throw new Error('Cross-origin isolation was not established after a controlled reload.');
+    const reloadCount = Number(window.sessionStorage.getItem(isolationReloadCountKey));
+    if (reloadCount >= MAX_ISOLATION_RELOADS) {
+        window.sessionStorage.removeItem(isolationReloadCountKey);
+        throw new Error('Cross-origin isolation was not established after reloading.');
     }
 
-    window.sessionStorage.setItem(controlledIsolationReloadKey, '1');
+    // 有効になった Service Worker は、次に読み込むページから必ず効く。
+    window.sessionStorage.setItem(isolationReloadCountKey, String(reloadCount + 1));
     window.location.reload();
     return false;
 }
@@ -82,4 +66,4 @@ async function bootstrap() {
     }
 }
 
-bootstrap();
+void bootstrap(); // 失敗はbootstrap内で記録する

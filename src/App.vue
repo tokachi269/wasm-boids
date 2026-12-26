@@ -10,6 +10,7 @@
               :settings="s"
               :can-remove="settings.length > 1"
               @remove="removeSpecies(i)"
+              @edit="(key, value) => (s[key] = value)"
             />
           </div>
           <button class="add-species-button" @click="addSpecies">
@@ -26,8 +27,8 @@
               </summary>
               <div class="species-content">
                 <div class="setting-row">
-                  <label :title="tuningHelp.threatDecay">脅威減衰<br />(threatDecay):</label>
-                  <input
+                  <label for="tuning-threatDecay" :title="tuningHelp.threatDecay">脅威減衰<br />(threatDecay):</label>
+                  <input id="tuning-threatDecay"
                     type="range"
                     min="0"
                     max="2"
@@ -35,7 +36,7 @@
                     v-model.number="systemSettings.threatDecay"
                     :title="tuningHelp.threatDecay"
                   />
-                  <input
+                  <input aria-label="脅威減衰の値"
                     class="value-input"
                     type="number"
                     step="0.05"
@@ -44,8 +45,8 @@
                   />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.maxEscapeWeight">逃避優先度<br />(maxEscapeWeight):</label>
-                  <input
+                  <label for="tuning-maxEscapeWeight" :title="tuningHelp.maxEscapeWeight">逃避優先度<br />(maxEscapeWeight):</label>
+                  <input id="tuning-maxEscapeWeight"
                     type="range"
                     min="0"
                     max="1"
@@ -53,7 +54,7 @@
                     v-model.number="systemSettings.maxEscapeWeight"
                     :title="tuningHelp.maxEscapeWeight"
                   />
-                  <input
+                  <input aria-label="逃避優先度の値"
                     class="value-input"
                     type="number"
                     step="0.01"
@@ -62,8 +63,8 @@
                   />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.baseEscapeStrength">逃避舵取り強度<br />(baseEscapeStrength):</label>
-                  <input
+                  <label for="tuning-baseEscapeStrength" :title="tuningHelp.baseEscapeStrength">逃避舵取り強度<br />(baseEscapeStrength):</label>
+                  <input id="tuning-baseEscapeStrength"
                     type="range"
                     min="0"
                     max="12"
@@ -71,7 +72,7 @@
                     v-model.number="systemSettings.baseEscapeStrength"
                     :title="tuningHelp.baseEscapeStrength"
                   />
-                  <input
+                  <input aria-label="逃避舵取り強度の値"
                     class="value-input"
                     type="number"
                     step="0.1"
@@ -80,43 +81,44 @@
                   />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.schoolPullCoefficient">大クラスタ引力係数<br />(schoolPullCoefficient):</label>
-                  <input
-                    type="range"
-                    min="0"
-                    max="0.001"
-                    step="0.000001"
-                    v-model.number="systemSettings.schoolPullCoefficient"
-                    :title="tuningHelp.schoolPullCoefficient"
-                  />
-                  <input
-                    class="value-input"
-                    type="number"
-                    min="0"
-                    step="0.000001"
-                    v-model.number="systemSettings.schoolPullCoefficient"
-                    :title="tuningHelp.schoolPullCoefficient"
-                  />
+                  <label for="tuning-schoolSightRange" :title="tuningHelp.schoolSightRange">仲間が見える距離<br />(School Sight):</label>
+                  <input id="tuning-schoolSightRange" type="range" min="2" max="30" step="0.5" v-model.number="systemSettings.schoolSightRange" :title="tuningHelp.schoolSightRange" />
+                  <input aria-label="仲間が見える距離の値" class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.schoolSightRange" :title="tuningHelp.schoolSightRange" />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.schoolPullStartDistance">引力開始距離<br />(Pull Start):</label>
-                  <input type="range" min="0" max="60" step="0.5" v-model.number="systemSettings.schoolPullStartDistance" :title="tuningHelp.schoolPullStartDistance" />
-                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.schoolPullStartDistance" :title="tuningHelp.schoolPullStartDistance" />
+                  <label for="tuning-escapeSpeedScale" :title="tuningHelp.escapeSpeedScale">逃避速度倍率<br />(Escape Speed):</label>
+                  <input id="tuning-escapeSpeedScale" type="range" min="1" max="6" step="0.1" v-model.number="systemSettings.escapeSpeedScale" :title="tuningHelp.escapeSpeedScale" />
+                  <input aria-label="逃避速度倍率の値" class="value-input" type="number" min="1" step="0.1" v-model.number="systemSettings.escapeSpeedScale" :title="tuningHelp.escapeSpeedScale" />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.schoolPullFullDistance">最大引力距離<br />(Pull Full):</label>
-                  <input type="range" min="1" max="100" step="0.5" v-model.number="systemSettings.schoolPullFullDistance" :title="tuningHelp.schoolPullFullDistance" />
-                  <input class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.schoolPullFullDistance" :title="tuningHelp.schoolPullFullDistance" />
+                  <label for="tuning-alarmRelay" :title="tuningHelp.alarmRelay">警戒の伝わりやすさ<br />(Alarm Relay):</label>
+                  <input id="tuning-alarmRelay" type="range" min="0" max="0.95" step="0.01" v-model.number="systemSettings.alarmRelay" :title="tuningHelp.alarmRelay" />
+                  <input aria-label="警戒の伝わりやすさの値" class="value-input" type="number" min="0" step="0.01" v-model.number="systemSettings.alarmRelay" :title="tuningHelp.alarmRelay" />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.schoolPullDenseScale">密集時引力倍率<br />(Dense Scale):</label>
-                  <input type="range" min="0" max="1" step="0.01" v-model.number="systemSettings.schoolPullDenseScale" :title="tuningHelp.schoolPullDenseScale" />
-                  <input class="value-input" type="number" min="0" max="1" step="0.01" v-model.number="systemSettings.schoolPullDenseScale" :title="tuningHelp.schoolPullDenseScale" />
+                  <label for="tuning-startleInterval" :title="tuningHelp.startleInterval">自発的な驚きの間隔（秒）<br />(Startle Interval):</label>
+                  <input id="tuning-startleInterval" type="range" min="0" max="30" step="0.5" v-model.number="systemSettings.startleInterval" :title="tuningHelp.startleInterval" />
+                  <input aria-label="自発的な驚きの間隔（秒）の値" class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.startleInterval" :title="tuningHelp.startleInterval" />
                 </div>
                 <div class="setting-row">
-                  <label :title="tuningHelp.interactionStepFrames">相互作用更新間隔<br />(Frames / Update):</label>
-                  <input type="range" min="1" max="4" step="1" v-model.number="systemSettings.interactionStepFrames" :title="tuningHelp.interactionStepFrames" />
-                  <input class="value-input" type="number" min="1" max="4" step="1" v-model.number="systemSettings.interactionStepFrames" :title="tuningHelp.interactionStepFrames" />
+                  <label for="tuning-softBoundaryStart" :title="tuningHelp.softBoundaryStart">遊泳域の内側半径<br />(Boundary Start):</label>
+                  <input id="tuning-softBoundaryStart" type="range" min="0" max="40" step="0.5" v-model.number="systemSettings.softBoundaryStart" :title="tuningHelp.softBoundaryStart" />
+                  <input aria-label="遊泳域の内側半径の値" class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.softBoundaryStart" :title="tuningHelp.softBoundaryStart" />
+                </div>
+                <div class="setting-row">
+                  <label for="tuning-softBoundaryRadius" :title="tuningHelp.softBoundaryRadius">遊泳域の外側半径<br />(Boundary Radius):</label>
+                  <input id="tuning-softBoundaryRadius" type="range" min="0" max="60" step="0.5" v-model.number="systemSettings.softBoundaryRadius" :title="tuningHelp.softBoundaryRadius" />
+                  <input aria-label="遊泳域の外側半径の値" class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.softBoundaryRadius" :title="tuningHelp.softBoundaryRadius" />
+                </div>
+                <div class="setting-row">
+                  <label for="tuning-softBoundarySteer" :title="tuningHelp.softBoundarySteer">遊泳域へ戻す強さ<br />(Boundary Steer):</label>
+                  <input id="tuning-softBoundarySteer" type="range" min="0" max="20" step="0.5" v-model.number="systemSettings.softBoundarySteer" :title="tuningHelp.softBoundarySteer" />
+                  <input aria-label="遊泳域へ戻す強さの値" class="value-input" type="number" min="0" step="0.5" v-model.number="systemSettings.softBoundarySteer" :title="tuningHelp.softBoundarySteer" />
+                </div>
+                <div class="setting-row">
+                  <label for="tuning-interactionStepFrames" :title="tuningHelp.interactionStepFrames">相互作用更新間隔<br />(Frames / Update):</label>
+                  <input id="tuning-interactionStepFrames" type="range" min="1" max="4" step="1" v-model.number="systemSettings.interactionStepFrames" :title="tuningHelp.interactionStepFrames" />
+                  <input aria-label="相互作用更新間隔の値" class="value-input" type="number" min="1" max="4" step="1" v-model.number="systemSettings.interactionStepFrames" :title="tuningHelp.interactionStepFrames" />
                 </div>
               </div>
             </details>
@@ -147,63 +149,27 @@
                       天球を表示
                     </label>
                     <div class="setting-row compact-setting-row">
-                      <label>Fog色:</label>
-                      <input type="color" v-model="fogTuning.color" />
-                      <input class="color-value-input" v-model="fogTuning.color" />
+                      <label for="fog-color">水の色:</label>
+                      <input id="fog-color" type="color" v-model="fogTuning.color" />
+                      <input aria-label="水の色の値" class="color-value-input" v-model="fogTuning.color" />
                     </div>
                     <div class="setting-row compact-setting-row">
-                      <label>天球・水面色:</label>
-                      <input type="color" v-model="fogTuning.skyHighlight" />
-                      <input class="color-value-input" v-model="fogTuning.skyHighlight" />
+                      <label for="fog-strength">フォグの強さ:</label>
+                      <input id="fog-strength" type="range" min="0" max="6" step="0.05" v-model.number="fogTuning.strength" />
+                      <input class="value-input" type="number" min="0" step="0.05" v-model.number="fogTuning.strength" aria-label="フォグの強さの数値" />
+                    </div>
+                    <div class="fog-vector-group">
+                      <span>消散係数 RGB</span>
+                      <input v-for="axis in fogVectorAxes" :key="`extinction-${axis}`" class="vector-value-input" type="number" min="0" step="0.001" v-model.number="fogTuning.extinction[axis]" :aria-label="`消散係数 ${axis.toUpperCase()}`" />
                     </div>
                     <div class="setting-row compact-setting-row">
-                      <label>天球・中層色:</label>
-                      <input type="color" v-model="fogTuning.skyBlue" />
-                      <input class="color-value-input" v-model="fogTuning.skyBlue" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>天球・深部色:</label>
-                      <input type="color" v-model="fogTuning.deepBlue" />
-                      <input class="color-value-input" v-model="fogTuning.deepBlue" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>開始距離:</label>
-                      <input type="range" min="0" max="10" step="0.1" v-model.number="fogTuning.distanceStart" />
-                      <input class="value-input" type="number" step="0.1" v-model.number="fogTuning.distanceStart" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>最大距離:</label>
-                      <input type="range" min="2" max="50" step="0.5" v-model.number="fogTuning.distanceEnd" />
-                      <input class="value-input" type="number" step="0.5" v-model.number="fogTuning.distanceEnd" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>距離カーブ:</label>
-                      <input type="range" min="0.1" max="2" step="0.05" v-model.number="fogTuning.distanceExponent" />
-                      <input class="value-input" type="number" step="0.05" v-model.number="fogTuning.distanceExponent" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>最大濃度:</label>
-                      <input type="range" min="0" max="1" step="0.01" v-model.number="fogTuning.maxOpacity" />
-                      <input class="value-input" type="number" step="0.01" v-model.number="fogTuning.maxOpacity" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>深度係数:</label>
-                      <input type="range" min="0" max="0.15" step="0.002" v-model.number="fogTuning.heightFalloff" />
-                      <input class="value-input" type="number" step="0.002" v-model.number="fogTuning.heightFalloff" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>直接光減衰 RGB:</label>
-                      <input type="color" v-model="fogTuning.directAttenuationColor" />
-                      <input class="color-value-input" v-model="fogTuning.directAttenuationColor" />
-                    </div>
-                    <div class="setting-row compact-setting-row">
-                      <label>散乱増加 RGB:</label>
-                      <input type="color" v-model="fogTuning.backscatterAttenuationColor" />
-                      <input class="color-value-input" v-model="fogTuning.backscatterAttenuationColor" />
+                      <label for="fog-verticalContrast">上下の明暗差:</label>
+                      <input id="fog-verticalContrast" type="range" min="0" max="0.97" step="0.01" v-model.number="fogTuning.verticalContrast" />
+                      <input aria-label="上下の明暗差の値" class="value-input" type="number" step="0.01" v-model.number="fogTuning.verticalContrast" />
                     </div>
                     <div class="fog-vector-group">
                       <span>深度光減衰 RGB</span>
-                      <input v-for="axis in fogVectorAxes" :key="`depth-${axis}`" class="vector-value-input" type="number" min="0" step="0.0001" v-model.number="fogTuning.depthLightAttenuation[axis]" :aria-label="`深度光減衰 ${axis.toUpperCase()}`" />
+                      <input v-for="axis in fogVectorAxes" :key="`depth-${axis}`" class="vector-value-input" type="number" min="0" step="0.0001" v-model.number="fogTuning.sunFalloff[axis]" :aria-label="`深度光減衰 ${axis.toUpperCase()}`" />
                     </div>
                     <button type="button" @click="resetFogTuning">Fog / Skyを既定値へ戻す</button>
                   </div>
@@ -212,29 +178,29 @@
                   <summary>Lighting tuning（再読込でリセット）</summary>
                   <div class="fog-tuning-content">
                     <div class="setting-row compact-setting-row">
-                      <label>Ambient色:</label>
-                      <input type="color" v-model="lightingTuning.ambientColor" />
-                      <input class="color-value-input" v-model="lightingTuning.ambientColor" />
+                      <label for="lighting-ambientColor">Ambient色:</label>
+                      <input id="lighting-ambientColor" type="color" v-model="lightingTuning.ambientColor" />
+                      <input aria-label="Ambient色の値" class="color-value-input" v-model="lightingTuning.ambientColor" />
                     </div>
                     <div class="setting-row compact-setting-row">
-                      <label>Ambient強度:</label>
-                      <input type="range" min="0" max="3" step="0.05" v-model.number="lightingTuning.ambientIntensity" />
-                      <input class="value-input" type="number" min="0" step="0.05" v-model.number="lightingTuning.ambientIntensity" />
+                      <label for="lighting-ambientIntensity">Ambient強度:</label>
+                      <input id="lighting-ambientIntensity" type="range" min="0" max="3" step="0.05" v-model.number="lightingTuning.ambientIntensity" />
+                      <input aria-label="Ambient強度の値" class="value-input" type="number" min="0" step="0.05" v-model.number="lightingTuning.ambientIntensity" />
                     </div>
                     <div class="setting-row compact-setting-row">
-                      <label>Sun色:</label>
-                      <input type="color" v-model="lightingTuning.sunColor" />
-                      <input class="color-value-input" v-model="lightingTuning.sunColor" />
+                      <label for="lighting-sunColor">Sun色:</label>
+                      <input id="lighting-sunColor" type="color" v-model="lightingTuning.sunColor" />
+                      <input aria-label="Sun色の値" class="color-value-input" v-model="lightingTuning.sunColor" />
                     </div>
                     <div class="setting-row compact-setting-row">
-                      <label>Sun強度:</label>
-                      <input type="range" min="0" max="20" step="0.1" v-model.number="lightingTuning.sunIntensity" />
-                      <input class="value-input" type="number" min="0" step="0.1" v-model.number="lightingTuning.sunIntensity" />
+                      <label for="lighting-sunIntensity">Sun強度:</label>
+                      <input id="lighting-sunIntensity" type="range" min="0" max="20" step="0.1" v-model.number="lightingTuning.sunIntensity" />
+                      <input aria-label="Sun強度の値" class="value-input" type="number" min="0" step="0.1" v-model.number="lightingTuning.sunIntensity" />
                     </div>
                     <div class="setting-row compact-setting-row">
-                      <label>露出:</label>
-                      <input type="range" min="0.1" max="2.5" step="0.05" v-model.number="lightingTuning.exposure" />
-                      <input class="value-input" type="number" min="0.1" step="0.05" v-model.number="lightingTuning.exposure" />
+                      <label for="lighting-exposure">露出:</label>
+                      <input id="lighting-exposure" type="range" min="0.1" max="2.5" step="0.05" v-model.number="lightingTuning.exposure" />
+                      <input aria-label="露出の値" class="value-input" type="number" min="0.1" step="0.05" v-model.number="lightingTuning.exposure" />
                     </div>
                     <button type="button" @click="resetLightingTuning">Lightingを既定値へ戻す</button>
                   </div>
@@ -245,7 +211,7 @@
                     v-model="debugControls.enableEnhancedPostEffects"
                     :title="debugHelp.enableEnhancedPostEffects"
                   />
-                  高品質エフェクト（SSAO/ブルーム）
+                  高品質エフェクト（ブルーム）
                 </label>
                 <label class="debug-checkbox" :title="debugHelp.enableShadows">
                   <input type="checkbox" v-model="debugControls.enableShadows" :title="debugHelp.enableShadows" />
@@ -344,7 +310,8 @@
     <div ref="threeContainer" class="three-container" />
     <audio
       ref="backgroundAudio"
-      src="/UnderWater.mp3"
+      :src="'./UnderWater.m4a'"
+      preload="none"
       loop
       style="display: none"
     />
@@ -359,7 +326,26 @@ import Settings from "./components/Settings.vue";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
 import { BoidInstancing } from "./rendering/BoidInstancing.js";
 import { FogPipeline } from "./rendering/FogPipeline.js";
+import {
+  OCEAN_SURFACE_GLSL,
+  OCEAN_SUN_DIRECTION,
+  OceanSurface,
+} from "./rendering/OceanBackdrop.js";
+import { SEABED_GLSL, createRocks, createSandTexture, createSeabedGeometry } from "./rendering/Seabed.js";
+import { DEFAULT_SPECIES, DEFAULT_TUNING, FISH_MODELS, fishModelOf } from "./state/flockDefaults.mjs";
 import { ParticleField } from "./rendering/ParticleField.js";
+import {
+  UNDERWATER_MEDIUM_GLSL,
+  applyUnderwaterMediumToShader,
+  buildUnderwaterMediumDefaults,
+  createUnderwaterMediumUniforms,
+  updateUnderwaterMediumUniforms,
+} from "./rendering/UnderwaterMedium.js";
+import {
+  createUnderwaterSunVariation,
+  patchUnderwaterSunVariationMaterial,
+  setUnderwaterSunDirection,
+} from "./rendering/UnderwaterSunVariation.js";
 import { WasmtimeBridge } from "./simulation/WasmtimeBridge.js";
 import { createFlockSettingsStore } from "./state/FlockSettingsStore.js";
 import {
@@ -370,7 +356,7 @@ import { LivePerformanceMonitor } from "./benchmark/LivePerformanceMonitor.js";
 
 const buildVersion = process.env.VUE_APP_BUILD_VERSION || "unknown";
 
-// WASM 側の初期配置レンジ（posRange）。描画側の位置量子化レンジ決定にも使う。
+// WASM 側の初期配置レンジ（posRange）。
 const DEFAULT_SIMULATION_POS_RANGE = 5;
 const browserBenchmarkConfig = readBrowserBenchmarkConfig(
   typeof window !== "undefined" ? window.location.search : "",
@@ -447,6 +433,17 @@ function fetchTreeStructure() {
 const deviceProfile = detectDeviceProfile();
 const useLowSpecPreset =
   deviceProfile.isMobile || deviceProfile.hasIntegratedGpu;
+// 水面で屈折した光の揺らぎ。ambient / environment / 媒質は変えず、
+// 太陽の直接光だけを動かす。地面は近くで広く映るので、
+// 斑に見えないよう細かいスケールと弱い振幅にする。
+const underwaterSunVariation = createUnderwaterSunVariation({
+  surfaceLevel: 55,
+  worldScale: 1.1,
+  strength: 0.3,
+  detailStrength: 0.22,
+  speed: 20.0,
+  detailEnabled: !useLowSpecPreset,
+});
 
 // 高DPI（devicePixelRatio>1）をそのまま使うと、ピクセル塗りつぶしが増えて
 // GPU/ポストプロセスがボトルネックになりやすい。
@@ -454,7 +451,7 @@ const useLowSpecPreset =
 const MAX_RENDER_PIXEL_RATIO = useLowSpecPreset ? 1.0 : 1.5;
 // 画面ガワのデフォルト（画像の値）
 // NOTE: 個体数は重い環境でも動かしやすい値を優先する。
-const defaultBoidCount = useLowSpecPreset ? 10000 : 10000;
+const defaultBoidCount = useLowSpecPreset ? 10000 : 20000;
 
 function isConservativeRendererMode() {
   return webglContextLost || webglRecoveryAttempt > 0;
@@ -475,62 +472,10 @@ function getEffectivePixelRatioCap() {
   return MAX_RENDER_PIXEL_RATIO;
 }
 
-const DEFAULT_SETTINGS = [
-  {
-    species: "Boids", // 種族名
-    count: defaultBoidCount, // 群れの数（低スペックでは軽量化）
-    // 画面ガワの初期値（画像の値）
-    cohesion: 3.5, // 凝集
-    cohesionRange: 4, // 凝集範囲
-    separation: 0.4, // 分離
-    separationRange: 0.25, // 分離範囲
-    alignment: 6.0, // 整列
-    alignmentRange: 1, // 整列範囲
-    maxSpeed: 0.35, // 最大速度
-    maxTurnAngle: 0.7, // 最大曲がり（曲率）
-    maxNeighbors: 4, // 最大近傍数
-    horizontalTorque: 0.026, // 水平化トルク
-    torqueStrength: 0.1, // 回転トルク強度
-    lambda: 0.102, // 速度調整係数（減衰係数）
-    tau: 0.4, // 記憶時間
-    predatorAlertRadius: 3.0, // 捕食者を察知して逃避を始める距離
-    densityReturnStrength: 0.0, // 密度復帰強度
-    schoolPullEnabled: true, // 大クラスタ引力係数を反映するか
-    isPredator: false,
-  },
-  {
-    species: "Predator",
-    count: 2,
-    cohesion: 0.0, // 捕食者は群集力学を使わない
-    cohesionRange: 5.5,
-    separation: 0.0,
-    separationRange: 0.1,
-    alignment: 0.0,
-    alignmentRange: 1.0,
-    predatorAlertRadius: 0.0,
-    densityReturnStrength: 0.0,
-    maxSpeed: 1.5,
-    minSpeed: 1.2,
-    maxTurnAngle: 0.4,
-    maxNeighbors: 0,
-    lambda: 0.05,
-    tau: 1.0, // 捕食者は常に追いかける
-    horizontalTorque: 0.01,
-    torqueStrength: 2.5,
-    schoolPullEnabled: false,
-    isPredator: true, // 捕食者フラグ
-  },
-];
-const DEFAULT_TUNING_SETTINGS = {
-  threatDecay: 2.0, // 脅威減衰速度（1/sec）
-  maxEscapeWeight: 0.7, // 逃避方向の最大割合（0〜1）
-  baseEscapeStrength: 4.0, // 逃避舵取り強度（目標速度へ寄せる強さ）
-  schoolPullCoefficient: 0.0004, // 大クラスタ引力係数
-  schoolPullStartDistance: 0.0,
-  schoolPullFullDistance: 3.0,
-  schoolPullDenseScale: 0.1,
-  interactionStepFrames: 2,
-};
+const DEFAULT_SETTINGS = DEFAULT_SPECIES.map((entry, index) =>
+  index === 0 ? { ...entry, count: defaultBoidCount } : { ...entry }
+);
+const DEFAULT_TUNING_SETTINGS = DEFAULT_TUNING;
   
 // 調整スライダーの説明（ユーザ目線）。ホバー時に title として表示する。
 // NOTE: 実装の内部用語ではなく「何がどう変わるか」を短く書く。
@@ -538,17 +483,20 @@ const tuningHelp = {
   threatDecay: '脅威（捕食者などの危険度）が時間でどれだけ早く消えるか。大きいほど早く落ち着きます。',
   maxEscapeWeight: '逃避行動をどれだけ優先するか（0〜1）。1 に近いほど、危険時はほぼ逃げが優先されます。',
   baseEscapeStrength: '逃避の舵取り強度（目標速度へ寄せる強さ）。大きいほど素早く逃げ方向へ乗ります。',
-  schoolPullCoefficient: '大きな群れ（大クラスタ）へ引き寄せる強さ。大きいほど大群にまとまりやすいです。',
-  schoolPullStartDistance: '大クラスタ中心からこの距離までは引力を掛けません。',
-  schoolPullFullDistance: 'この距離で設定した大クラスタ引力が最大になります。',
-  schoolPullDenseScale: '近傍が十分いる個体へ残す引力の倍率です。0なら密集時は無効、1なら密度を無視します。',
+  escapeSpeedScale: '逃げるときに巡航速度の何倍まで速くなるか。',
+  alarmRelay: '驚きが隣の魚へ伝わる割合。大きいほど、群れの広い範囲へ波のように広がります。0で伝わりません。',
+  startleInterval: '捕食者がいなくても、1匹がふいに驚くまでの平均秒数。0で無効です。',
+  softBoundaryStart: '中心からこの距離を超えると、少しずつ中心へ向きを変え始めます。',
+  softBoundaryRadius: 'この距離で中心へ戻す強さが最大になります。0で遊泳域の制限がなくなります。',
+  softBoundarySteer: '遊泳域の外へ出た魚を戻す強さ。',
+  schoolSightRange: 'はぐれた魚が仲間を見つけられる距離。大きいほど遠くからでも群れへ戻ります。',
   interactionStepFrames: '近傍相互作用を何stepに1回再計算するかを指定します。位置・速度・旋回は毎step更新し、間のstepでは直前の力を保持します。',
 };
 
 // デバッグ表示/負荷設定の説明（ユーザ目線）。
 const debugHelp = {
   enableFogPipeline: '軽量な水中の色吸収と散乱を有効にします。',
-  enableEnhancedPostEffects: 'SSAOとブルームをまとめて有効にします。スマホや重い環境ではOFFを推奨。',
+  enableEnhancedPostEffects: '明るい部分をにじませるブルームを有効にします。負荷が気になるなら OFF。',
   enableShadows: '影描画を有効にします。見た目は良くなりますが負荷が上がりやすいです。',
   enableTailAnimation: '尾びれのアニメーションを有効にします。負荷が気になるなら OFF。',
   showPerformanceHud: 'FPS/FrameはRAF間隔、SIMはWASM更新、JSはview準備+instance packing、CPUはanimate開始〜描画submit、GPUはtimer queryです。CPUとGPUは並行するため合計値ではありません。',
@@ -619,7 +567,6 @@ function snapshotSettingsList(list) {
   return list.map((item) => JSON.parse(JSON.stringify(toRaw(item))));
 }
 
-let cachedTotalBoidCount = totalBoids.value;
 let lastSpeciesSignature = getSpeciesSignature(settings);
 let previousSettingsSnapshot = snapshotSettingsList(settings);
 let pendingStateForReinitialize = null; // 再初期化待ちの状態スナップショット
@@ -663,30 +610,35 @@ let dirLight = null; // ディレクショナルライトの参照
 let ambientLight = null; // 環境光。非永続の照明調整UIから更新する
 let groundMesh = null; // 地面メッシュの参照
 let oceanSphere = null; // 背景天球。Fog調整時の比較用に表示を切り替える
+let oceanSurface = null; // 水面の波。天球と海底の光が使う
+let rocks = null; // 砂に埋もれた岩
+let sandTexture = null; // 海底の砂の模様
 let underwaterEnvMap = null; // 海中スペキュラ用 PMREM 環境マップ
 
 /*
-  起動直後（ユーザーがカメラ操作する前）は、群れ全体が画面中央に来るように
-  「クラスタ（中心座標）」へ OrbitControls の target を滑らかに合わせる。
-  - ユーザーが操作を開始したら即座に無効化する（意図しない自動追従を避ける）。
-  - cluster は WASM 側の集計で得られるため、個体数に対して軽量。
-  - 追従中だけ clusterData を取得し、不要な負荷を避ける。
+  ユーザーが操作するまで、カメラを主役の群れと一緒にゆっくり動かす。
+  - 操作を始めたら即座に止め、しばらく操作がなければ再び追う。
+  - 群れの位置は WASM 側の集計（cluster）を使うので、個体数に対して軽量。
 */
-const startupCameraLookAt = {
-  active: true,
-  userInteracted: false,
-  controlsHooked: false,
-  startedAtMs: 0,
-  maxDurationMs: 6000,
+const schoolCamera = {
+  following: true,
   lastUserInteractionAtMs: 0,
   resumeAfterIdleMs: 60000,
-  fadeInDurationMs: 10000,
-  smoothingSpeed: 4.0, // 大きいほど速く追従（指数平滑）
+  followSpeed: 0.8, // 大きいほど速く追う (1/秒)
 };
+const SAME_SCHOOL_DISTANCE = 6; // 見ている群れの一部とみなす距離の目安
+const schoolCenter = new THREE.Vector3();
+const schoolCameraStep = new THREE.Vector3();
 
-// GC を避けるため、Vector3 は使い回す。
-const startupClusterTarget = new THREE.Vector3(0, 0, 0);
-const startupClusterTargetScratch = new THREE.Vector3(0, 0, 0);
+// 群れの半径は匹数の立方根に比例するので、画面に収まる距離も同じ比で変える。
+function placeCameraForSchool() {
+  const count = settings.find((entry) => !entry.isPredator)?.count ?? 0;
+  const scale = THREE.MathUtils.clamp(Math.cbrt(count / 20000), 0.4, 1.5);
+  // 縦長の画面では、横にはみ出しにくい距離まで下げる。
+  const portrait = Math.max(1, 0.7 / camera.aspect);
+  camera.position.set(14, 0, 14).multiplyScalar(scale * portrait);
+  camera.position.y = -3;
+}
 
 const paused = ref(false);
 
@@ -797,8 +749,8 @@ const schoolClusterColor = new THREE.Color();
 // GPU 負荷計測用に主要機能を切り替えるデバッグトグル群
 const debugControls = reactive({
   enableFogPipeline: true,
-  enableEnhancedPostEffects: !useLowSpecPreset,
-  enableShadows: !useLowSpecPreset,
+  enableEnhancedPostEffects: true,
+  enableShadows: true,
   enableTailAnimation: true,
   showPerformanceHud: false,
 });
@@ -1047,28 +999,13 @@ function restoreCameraStateAfterRecovery() {
   controls.update();
 
   // 復旧後は自動注視を無効化（ユーザーが見ていた視点を優先）。
-  startupCameraLookAt.active = false;
-  startupCameraLookAt.userInteracted = true;
-  startupCameraLookAt.lastUserInteractionAtMs = performance.now();
+  schoolCamera.following = false;
+  schoolCamera.lastUserInteractionAtMs = performance.now();
 }
 
 function markCameraInteraction() {
-  startupCameraLookAt.active = false;
-  startupCameraLookAt.userInteracted = true;
-  startupCameraLookAt.lastUserInteractionAtMs = performance.now();
-}
-
-function resumeAutoLookAtIfIdle() {
-  if (startupCameraLookAt.active || !startupCameraLookAt.userInteracted) {
-    return;
-  }
-  const idleMs = performance.now() - startupCameraLookAt.lastUserInteractionAtMs;
-  if (idleMs < startupCameraLookAt.resumeAfterIdleMs) {
-    return;
-  }
-  startupCameraLookAt.active = true;
-  startupCameraLookAt.userInteracted = false;
-  startupCameraLookAt.startedAtMs = performance.now();
+  schoolCamera.following = false;
+  schoolCamera.lastUserInteractionAtMs = performance.now();
 }
 
 function shouldAttemptWebglRecovery() {
@@ -1165,10 +1102,7 @@ function handleKeydown(e) {
 }
 
 function applyTailAnimationDebugState() {
-  const enabled = debugControls.enableTailAnimation ? 1 : 0;
-  if (tailAnimation?.uniforms?.uTailEnable) {
-    tailAnimation.uniforms.uTailEnable.value = enabled;
-  }
+  boidInstancing.setSwimEnabled(debugControls.enableTailAnimation);
 }
 
 function applyShadowDebugState() {
@@ -1188,29 +1122,7 @@ function applyShadowDebugState() {
   if (groundMesh) {
     groundMesh.receiveShadow = enabled;
   }
-  if (instancedMeshHigh) {
-    instancedMeshHigh.castShadow = enabled;
-    instancedMeshHigh.receiveShadow = enabled;
-  }
-  if (instancedMeshLow) {
-    instancedMeshLow.castShadow = enabled;
-    instancedMeshLow.receiveShadow = enabled;
-  }
-  const predatorMeshes =
-    typeof boidInstancing.getPredatorMeshes === "function"
-      ? boidInstancing.getPredatorMeshes()
-      : [];
-  for (const mesh of predatorMeshes) {
-    if (!mesh) {
-      continue;
-    }
-    mesh.traverse?.((child) => {
-      if (child.isMesh) {
-        child.castShadow = enabled;
-        child.receiveShadow = enabled;
-      }
-    });
-  }
+  boidInstancing.setShadowsEnabled(enabled);
 }
 
 function rebuildFogPipeline() {
@@ -1229,11 +1141,13 @@ function rebuildFogPipeline() {
 
   if (shouldEnable) {
     if (!fogPipeline) {
-      fogPipeline = new FogPipeline(heightFogConfig, {
+      fogPipeline = new FogPipeline({
         enableEnhancedEffects: debugControls.enableEnhancedPostEffects,
         internalScale: deviceProfile.isMobile ? 0.75 : 1.0,
       });
     }
+    fogPipeline.waterUniforms = { ...waterUniforms, ...oceanSurface.uniforms };
+    fogPipeline.samples = deviceProfile.isMobile ? 0 : 4;
     fogPipeline.enableEnhancedEffects = debugControls.enableEnhancedPostEffects;
     fogPipeline.internalScale = deviceProfile.isMobile ? 0.75 : 1.0;
     const size = new THREE.Vector2();
@@ -1269,6 +1183,17 @@ function disposeRendererAndPipeline() {
     fogPipeline.dispose();
     fogPipeline = null;
   }
+
+  if (oceanSphere) {
+    oceanSphere.geometry.dispose();
+    oceanSphere.material.dispose();
+    oceanSphere = null;
+  }
+
+  oceanSurface?.dispose();
+  oceanSurface = null;
+  sandTexture?.dispose();
+  sandTexture = null;
 
   if (underwaterEnvMap) {
     underwaterEnvMap.dispose();
@@ -1381,7 +1306,7 @@ function scheduleWebglRecovery(reason) {
       // GPUは失われるので、boidsは次フレームの update() で再送される。
       // モデルロード済みならインスタンシングを作り直して描画を復帰する。
       if (boidAssetsReady) {
-        initInstancedBoids(cachedTotalBoidCount || totalBoids.value || 0);
+        initInstancedBoids();
       }
 
       // ループが止まっていれば再開。
@@ -1421,7 +1346,7 @@ function initThreeJS() {
   oceanSphere = createOceanSphere();
 
   camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 1000);
-  camera.position.set(3, -5, 3);
+  placeCameraForSchool();
   camera.lookAt(0, 0, 0);
 
   // まず WebGL2 を試し、ダメなら WebGL1 にフォールバックする。
@@ -1467,7 +1392,7 @@ function initThreeJS() {
   applyRendererPixelRatio();
   renderer.setSize(width, height);
   renderer.shadowMap.enabled = debugControls.enableShadows;
-  renderer.shadowMap.type = THREE.PCFShadowMap; // 影を柔らかく
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap; // 影を柔らかく
 
   glContext = renderer.getContext();
 
@@ -1488,14 +1413,9 @@ function initThreeJS() {
   controls.enableDamping = true; // なめらかな操作
   controls.dampingFactor = 0.1;
 
-  // 起動直後だけ、クラスタ中心へ注視点を滑らかに合わせる。
   // OrbitControls の start イベントでユーザー操作開始を検出できる。
-  startupCameraLookAt.active = true;
-  startupCameraLookAt.userInteracted = false;
-  startupCameraLookAt.startedAtMs = performance.now();
-  startupCameraLookAt.lastUserInteractionAtMs = startupCameraLookAt.startedAtMs;
   // controls は context 復旧で作り直されるため、毎回フックし直す。
-  startupCameraLookAt.controlsHooked = true;
+  schoolCamera.following = true;
   controls.addEventListener("start", () => {
     markCameraInteraction();
   });
@@ -1504,42 +1424,50 @@ function initThreeJS() {
   });
 
   // 地面メッシュ追加
-  const groundGeo = new THREE.PlaneGeometry(300, 300);
-  const groundMat = createFadeOutGroundMaterial();
-  groundMat.depthTest = true;
-  groundMesh = new THREE.Mesh(groundGeo, groundMat);
-  groundMesh.rotation.x = -Math.PI / 2;
-  groundMesh.position.y = -9;
+  groundMesh = new THREE.Mesh(createSeabedGeometry(useLowSpecPreset), createSeabedMaterial());
+  groundMesh.position.y = OCEAN_GROUND_LEVEL;
   groundMesh.receiveShadow = true; // 影を受ける
   scene.add(groundMesh);
+  rocks = createRocks(createRockMaterial(), useLowSpecPreset);
+  rocks.position.y = OCEAN_GROUND_LEVEL;
+  scene.add(rocks);
 
   // ライト
   ambientLight = new THREE.AmbientLight(
-    toHex(OCEAN_COLORS.AMBIENT_LIGHT),
-    1.1
+    toHex(initialLightingTuning.ambientColor),
+    initialLightingTuning.ambientIntensity
   );
   scene.add(ambientLight);
 
-  // 水面を透過した青白いカスティック光（水中の荘厳な輝きを演出）
-  dirLight = new THREE.DirectionalLight(toHex(OCEAN_COLORS.SUN_LIGHT), 9); // 水中カスティック光（穏やか）
-  dirLight.position.set(300, 500, 200); // 高い位置から照らす
+  // 水面を透過した青白い太陽光
+  dirLight = new THREE.DirectionalLight(
+    toHex(initialLightingTuning.sunColor),
+    initialLightingTuning.sunIntensity
+  );
+  // 影カメラの距離は従来どおりとし、入射方向を参照元と合わせる。
+  dirLight.position.copy(OCEAN_SUN_DIRECTION).multiplyScalar(Math.hypot(300, 500, 200));
   dirLight.castShadow = true;
 
   // 影カメラの範囲を広げる
-  dirLight.shadow.camera.left = -100;
-  dirLight.shadow.camera.right = 100;
-  dirLight.shadow.camera.top = 100;
-  dirLight.shadow.camera.bottom = -100;
+  dirLight.shadow.camera.left = -40;
+  dirLight.shadow.camera.right = 40;
+  dirLight.shadow.camera.top = 40;
+  dirLight.shadow.camera.bottom = -40;
   dirLight.shadow.camera.near = 1;
-  dirLight.shadow.camera.far = 1200;
+  dirLight.shadow.camera.far = 2400;
   dirLight.shadow.camera.updateProjectionMatrix();
 
   dirLight.shadow.mapSize.width = 768;
   dirLight.shadow.mapSize.height = 768;
-  dirLight.shadow.bias = -0.01;
+  dirLight.shadow.bias = -0.0001;
   dirLight.shadow.normalBias = 0.01;
+  dirLight.shadow.intensity = 0.5;
 
   scene.add(dirLight);
+  setUnderwaterSunDirection(
+    underwaterSunVariation,
+    dirLight.position.clone().sub(dirLight.target.position),
+  );
   applyLightingTuning();
   initParticleSystem();
   rebuildFogPipeline();
@@ -1560,10 +1488,11 @@ function initThreeJS() {
 /**
  * species clusters バッファ（6 float/1 cluster）から、全体の注視点を計算する。
  * バッファ形式は描画と同じ: (speciesId, cx, cy, cz, radius, weight)
- * - weight を重みとして中心を加重平均する。
+ * - weight を重みとして中心を加重平均する。from に近いほど重く見るので、
+ *   群れが分かれても、いま見ている群れを追い続ける。
  * - 有効な cluster（weight>0）のみを採用する。
  */
-function computeSpeciesClusterWeightedCenter(clusterData, outCenter) {
+function computeSpeciesClusterWeightedCenter(clusterData, from, outCenter) {
   const buffer = clusterData?.buffer;
   const floatCount = buffer?.length ?? 0;
   const clusterCount = Math.floor(floatCount / 6);
@@ -1584,12 +1513,14 @@ function computeSpeciesClusterWeightedCenter(clusterData, outCenter) {
     const cz = buffer[base + 3];
     const weight = Math.max(0, buffer[base + 5] || 0);
 
-    if (!(weight > 0.0)) {
+    // 主役（最初の種）の群れだけを見る。
+    if (buffer[base] !== 0 || !(weight > 0.0)) {
       continue;
     }
 
     // weight は大きくなりうるため、念のため上限を設けて暴走を避ける。
-    const clamped = Math.min(weight, 50000);
+    const distance = Math.hypot(cx - from.x, cy - from.y, cz - from.z) / SAME_SCHOOL_DISTANCE;
+    const clamped = Math.min(weight, 50000) / (1 + distance ** 4);
     sumX += cx * clamped;
     sumY += cy * clamped;
     sumZ += cz * clamped;
@@ -1604,46 +1535,21 @@ function computeSpeciesClusterWeightedCenter(clusterData, outCenter) {
   return true;
 }
 
-function shouldAutoLookAtClusterCenter() {
-  resumeAutoLookAtIfIdle();
-  if (!startupCameraLookAt.active || startupCameraLookAt.userInteracted) {
-    return false;
+function followSchool(deltaTime) {
+  if (!schoolCamera.following) {
+    const idleMs = performance.now() - schoolCamera.lastUserInteractionAtMs;
+    if (idleMs < schoolCamera.resumeAfterIdleMs) return;
+    schoolCamera.following = true;
   }
-  if (!camera || !controls) {
-    return false;
-  }
-  const elapsed = performance.now() - startupCameraLookAt.startedAtMs;
-  return elapsed >= 0 && elapsed <= startupCameraLookAt.maxDurationMs;
-}
+  const clusters = wasmBridge?.getDiagnostics?.({ speciesClusters: true })?.speciesClusters;
+  if (!computeSpeciesClusterWeightedCenter(clusters, controls.target, schoolCenter)) return;
 
-function updateStartupCameraLookAt(clusterData, deltaTime) {
-  if (!shouldAutoLookAtClusterCenter()) {
-    return;
-  }
-
-  // deltaTime が極端に大きいフレームでは平滑係数が跳ねるので、上限を付ける。
-  const safeDeltaTime = Math.min(Math.max(deltaTime, 0), 0.1);
-  const elapsedMs = Math.max(0, performance.now() - startupCameraLookAt.startedAtMs);
-  const fadeT = startupCameraLookAt.fadeInDurationMs > 0
-    ? Math.min(elapsedMs / startupCameraLookAt.fadeInDurationMs, 1)
-    : 1;
-  const fadeIn = fadeT < 0.5
-    ? 4 * fadeT * fadeT * fadeT
-    : 1 - Math.pow(-2 * fadeT + 2, 3) / 2;
-  const effectiveSmoothingSpeed = startupCameraLookAt.smoothingSpeed * (0.15 + 0.85 * fadeIn);
-  const smoothing = 1.0 - Math.exp(-effectiveSmoothingSpeed * safeDeltaTime);
-
-  const hasTarget = computeSpeciesClusterWeightedCenter(
-    clusterData,
-    startupClusterTargetScratch
-  );
-
-  if (hasTarget) {
-    startupClusterTarget.copy(startupClusterTargetScratch);
-  }
-
-  // まだ有効な cluster が無い場合は、最後のターゲット（初期は原点）へ寄せる。
-  controls.target.lerp(startupClusterTarget, smoothing);
+  const blend = 1 - Math.exp(-schoolCamera.followSpeed * Math.min(Math.max(deltaTime, 0), 0.1));
+  schoolCameraStep.copy(schoolCenter).sub(controls.target).multiplyScalar(blend);
+  controls.target.add(schoolCameraStep);
+  camera.position.add(schoolCameraStep);
+  // 海底より下へは潜らない。
+  camera.position.y = Math.max(camera.position.y, OCEAN_GROUND_LEVEL + 1);
 }
 
 function onWindowResize() {
@@ -1656,77 +1562,29 @@ function onWindowResize() {
   fogPipeline?.resize(width, height);
 }
 
-function createSinCosLutTexture(size) {
-  const data = new Uint8Array(size * 4);
-  for (let i = 0; i < size; i++) {
-    const angle = (i / size) * Math.PI * 2;
-    const sinValue = Math.sin(angle);
-    const cosValue = Math.cos(angle);
-    data[i * 4] = Math.round((sinValue * 0.5 + 0.5) * 255);
-    data[i * 4 + 1] = Math.round((cosValue * 0.5 + 0.5) * 255);
-    data[i * 4 + 2] = 0;
-    data[i * 4 + 3] = 255;
-  }
-  const texture = new THREE.DataTexture(data, size, 1, THREE.RGBAFormat);
-  texture.needsUpdate = true;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearFilter;
-  texture.generateMipmaps = false;
-  texture.flipY = false;
-  return texture;
-}
-
 const TRIPLE_BUFFER_SIZE = 3; // BoidInstancing のトリプルバッファ数
-const HIDDEN_POSITION = 1e6; // 非表示インスタンスを退避させる座標値
-const IDENTITY_QUATERNION = [0, 0, 0, 1]; // 非表示インスタンスに適用する無回転クォータニオン
-const SIN_LUT_SIZE = 256; // 尾びれアニメ用サイン LUT サイズ
-const sinCosLutTexture = createSinCosLutTexture(SIN_LUT_SIZE);
 // LOD距離閾値（平方距離）: 近距離はハイポリ、中距離はLOD+アニメ、遠距離はLOD静止
-const LOD_DISTANCE_PRESET = deviceProfile.isMobile
-  ? { nearSq: 1.5, midSq: 9 } // モバイルは近距離のみハイLODにして描画負荷を抑える
-  : { nearSq: 4, midSq: 25 }; // PC は従来値
-const LOD_NEAR_DISTANCE_SQ = LOD_DISTANCE_PRESET.nearSq;
-const LOD_MID_DISTANCE_SQ = LOD_DISTANCE_PRESET.midSq;
-const tailAnimation = {
-  uniforms: {
-    uTailTime: { value: 0 }, // 時間（波形生成用）
-    uTailAmplitude: { value: 0.14 }, // 振幅（全身の揺れ幅）
-    uTailFrequency: { value: 10.0 }, // 周波数（くねり速度）
-    uTailPhaseStride: { value: 5.0 }, // 体の長さ方向の位相差（波長に相当）
-    uTailTurnStrength: { value: 0.1 }, // 旋回時の強度
-    uTailSpeedScale: { value: 1 }, // 速度による影響度
-    uTailRight: { value: new THREE.Vector3(1, 0, 0) }, // 尾アニメの右方向ベクトル
-    uTailForward: { value: new THREE.Vector3(0, 0, 1) }, // 尾アニメの進行方向ベクトル
-    uTailUp: { value: new THREE.Vector3(0, 1, 0) }, // 尾アニメの上方向ベクトル
-    uTailEnable: { value: 1 }, // アニメーション有効/無効
-    uSinLut: { value: sinCosLutTexture },
-    uLutSize: { value: SIN_LUT_SIZE },
-  },
-};
-
+const LOD_NEAR_DISTANCE_SQ = 36;
+const LOD_MID_DISTANCE_SQ = deviceProfile.isMobile
+  ? LOD_NEAR_DISTANCE_SQ // モバイルは近くの魚だけ尾を動かし、CPU負荷を抑える
+  : 625; // 起動時の視点からも尾の動きが見える距離
+// 魚・海底・岩・光の筋が共有する海中の媒質
+const waterUniforms = createUnderwaterMediumUniforms();
 const boidInstancing = new BoidInstancing({
-  tailAnimation,
+  sunVariation: underwaterSunVariation,
+  mediumUniforms: waterUniforms,
   tripleBufferSize: TRIPLE_BUFFER_SIZE,
-  hiddenPosition: HIDDEN_POSITION,
-  identityQuaternion: IDENTITY_QUATERNION,
   lodNearDistanceSq: LOD_NEAR_DISTANCE_SQ,
   lodMidDistanceSq: LOD_MID_DISTANCE_SQ,
-  forceLowLod: deviceProfile.isMobile,
 });
 
-let instancedMeshHigh = null;
-let instancedMeshLow = null;
-
 // 海中シーンの色味をまとめて管理する定数群
+const OCEAN_GROUND_LEVEL = -9;
+const OCEAN_SURFACE_LEVEL = 100; // 水面の高さ。水面の波の見え方だけが使う
+const OCEAN_DRAW_DISTANCE = 800; // 天球の半径。ここで水が終わる
 const OCEAN_COLORS = {
-  SKY_HIGHLIGHT: "#6ac8e0",   // 水面側（少しくぐもった青白）
-  SKY_BLUE: "#0574a8",        // 中層の濃い海の青
-  DEEP_BLUE: "#031c4d",       // 深い濃紺
-  SEAFLOOR: "#3d5a4a",        // 海底：海藻や泥を帯びた緑灰色
-  AMBIENT_LIGHT: "#3a4e5e",   // 低彩度の青灰色（影に青みが出すぎない）
-  SUN_LIGHT: "#b8dff4",       // 水中を透過した青白いカスティック光
+  SEAFLOOR: "#635f50",        // 海底：明るい砂。青みは水が付ける
+  AMBIENT_LIGHT: "#417b9a",   // 低彩度の青灰色（影に青みが出すぎない）
   SIDE_LIGHT1: "#2a7ba8",     // 水中サイドライト
   SIDE_LIGHT2: "#0c3a52",     // 深部サイドライト
   BOTTOM_LIGHT: "#040e1a",    // 最深部の光
@@ -1735,60 +1593,28 @@ const OCEAN_COLORS = {
 // '#rrggbb' 形式の色を three.js の整数表現に変換
 const toHex = (colorStr) => parseInt(colorStr.replace("#", "0x"), 16);
 
-// 距離と深度で濃さが変わる海中フォグ設定
+// 海中の媒質設定。距離の指数で光が失われ、視線に沿って散乱光が積み上がる。
+// 天球もこの設定で塗るので、無限遠の色の定義はここだけになる。
 const heightFogConfig = {
-  color: new THREE.Color('#4c626b'), // 距離とともに加わる低彩度のveiling light
-  distanceStart: 0.8,
-  distanceEnd: 26.0,
-  distanceExponent: 0.25, // 距離カーブを少し勾配に
-  distanceControlPoint1: new THREE.Vector2(0.1, 0.25), // 開始側：早めにフォグを踏む
-  distanceControlPoint2: new THREE.Vector2(0.85, 0.92), // 終端側
-  surfaceLevel: 100.0, // 水面の高さ
-  heightFalloff: 0.004,
-  heightExponent: 1.2, // 深度カーブを少し勾配に
-  maxOpacity: 0.45,
-  directAttenuation: new THREE.Vector3(0x60 / 255, 0x38 / 255, 0x1f / 255), // UI #60381f。RGB各成分の減衰係数
-  backscatterAttenuation: new THREE.Vector3(0x21 / 255, 0x1a / 255, 0x12 / 255), // UI #211a12
-  depthLightAttenuation: new THREE.Vector3(0.004, 0.0018, 0.0007),
+  ...buildUnderwaterMediumDefaults(),
+  surfaceLevel: OCEAN_SURFACE_LEVEL,
 };
 
 const fogVectorAxes = ['x', 'y', 'z'];
 
-function attenuationVectorToHex(vector) {
-  const component = (value) => Math.round(
-    THREE.MathUtils.clamp(Number(value) || 0, 0, 1) * 255,
-  ).toString(16).padStart(2, '0');
-  return `#${component(vector.x)}${component(vector.y)}${component(vector.z)}`;
-}
-
-function attenuationHexToVector(value, fallback) {
-  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(value));
-  if (!match) {
-    return fallback.clone();
-  }
-  return new THREE.Vector3(
-    parseInt(match[1], 16) / 255,
-    parseInt(match[2], 16) / 255,
-    parseInt(match[3], 16) / 255,
-  );
-}
-
 const initialFogTuning = Object.freeze({
   color: `#${heightFogConfig.color.getHexString()}`,
-  skyHighlight: OCEAN_COLORS.SKY_HIGHLIGHT,
-  skyBlue: OCEAN_COLORS.SKY_BLUE,
-  deepBlue: OCEAN_COLORS.DEEP_BLUE,
-  distanceStart: heightFogConfig.distanceStart,
-  distanceEnd: heightFogConfig.distanceEnd,
-  distanceExponent: heightFogConfig.distanceExponent,
-  maxOpacity: heightFogConfig.maxOpacity,
-  heightFalloff: heightFogConfig.heightFalloff,
-  directAttenuationColor: attenuationVectorToHex(heightFogConfig.directAttenuation),
-  backscatterAttenuationColor: attenuationVectorToHex(heightFogConfig.backscatterAttenuation),
-  depthLightAttenuation: Object.freeze({
-    x: heightFogConfig.depthLightAttenuation.x,
-    y: heightFogConfig.depthLightAttenuation.y,
-    z: heightFogConfig.depthLightAttenuation.z,
+  strength: 2.2,
+  extinction: Object.freeze({
+    x: heightFogConfig.extinction.x,
+    y: heightFogConfig.extinction.y,
+    z: heightFogConfig.extinction.z,
+  }),
+  verticalContrast: heightFogConfig.verticalContrast,
+  sunFalloff: Object.freeze({
+    x: heightFogConfig.sunFalloff.x,
+    y: heightFogConfig.sunFalloff.y,
+    z: heightFogConfig.sunFalloff.z,
   }),
 });
 
@@ -1796,7 +1622,8 @@ function copyInitialFogTuning() {
   return {
     ...initialFogTuning,
     showOceanSphere: true,
-    depthLightAttenuation: { ...initialFogTuning.depthLightAttenuation },
+    extinction: { ...initialFogTuning.extinction },
+    sunFalloff: { ...initialFogTuning.sunFalloff },
   };
 }
 
@@ -1815,34 +1642,36 @@ function currentFogTuningConfig() {
   return {
     ...heightFogConfig,
     color: new THREE.Color(fogTuning.color),
-    distanceStart: Number(fogTuning.distanceStart),
-    distanceEnd: Number(fogTuning.distanceEnd),
-    distanceExponent: Number(fogTuning.distanceExponent),
-    maxOpacity: Number(fogTuning.maxOpacity),
-    heightFalloff: Number(fogTuning.heightFalloff),
-    directAttenuation: attenuationHexToVector(
-      fogTuning.directAttenuationColor,
-      heightFogConfig.directAttenuation,
-    ),
-    backscatterAttenuation: attenuationHexToVector(
-      fogTuning.backscatterAttenuationColor,
-      heightFogConfig.backscatterAttenuation,
-    ),
-    depthLightAttenuation: tuningVector3(fogTuning.depthLightAttenuation),
+    extinction: tuningVector3(fogTuning.extinction),
+    verticalContrast: Number(fogTuning.verticalContrast),
+    sunFalloff: tuningVector3(fogTuning.sunFalloff),
   };
 }
 
+// 係数を0にすると減衰も散乱も消え、素の色がそのまま残る。
+const CLEAR_MEDIUM = Object.freeze({
+  extinction: new THREE.Vector3(),
+  sunFalloff: new THREE.Vector3(),
+});
+
 function applyFogTuning() {
   const config = currentFogTuningConfig();
-  fogPipeline?.updateConfig(config);
-  updateGroundUnderwaterMedium(
-    groundMesh?.material,
-    debugControls.enableFogPipeline ? config : { ...config, maxOpacity: 0 },
+  const strength = Number(fogTuning.strength);
+  const fogConfig = {
+    ...config,
+    extinction: config.extinction.clone().multiplyScalar(
+      Number.isFinite(strength) ? Math.max(0, strength) : initialFogTuning.strength
+    ),
+  };
+  updateUnderwaterMediumUniforms(
+    waterUniforms,
+    debugControls.enableFogPipeline ? fogConfig : { ...fogConfig, ...CLEAR_MEDIUM },
   );
 
+  // 天球は無限遠の色そのものなので、媒質を切っても素の設定で塗り続ける。
   if (oceanSphere) {
     oceanSphere.visible = fogTuning.showOceanSphere;
-    updateOceanSphereGradient(oceanSphere.material?.map, fogTuning);
+    updateUnderwaterMediumUniforms(oceanSphere.material.userData.underwaterMediumUniforms, config);
   }
 }
 
@@ -1850,12 +1679,13 @@ function resetFogTuning() {
   Object.assign(fogTuning, copyInitialFogTuning());
 }
 
+// 照明の既定値。生成時もこの値を使い、同じ意味の定数を二重に持たない。
 const initialLightingTuning = Object.freeze({
-  ambientColor: '#466177',
-  ambientIntensity: 1.55,
-  sunColor: OCEAN_COLORS.SUN_LIGHT,
-  sunIntensity: 5.5,
-  exposure: 1.1,
+  ambientColor: '#173d4a',
+  ambientIntensity: 1,
+  sunColor: '#a3b3bd',
+  sunIntensity: 14,
+  exposure: 1.6,
 });
 const lightingTuning = reactive({ ...initialLightingTuning });
 
@@ -1888,10 +1718,11 @@ function createUnderWaterEnvMap(rendererRef) {
   const height = 32;
   const data = new Uint8Array(width * height * 4);
 
-  // 上: 明るいシアン寄りの水面反射  →  中: 海中の青  →  下: 深海寄りの青黒
-  const topR = 0x72, topG = 0xd8, topB = 0xff;
-  const midR = 0x1e, midG = 0x56, midB = 0x78;
-  const botR = 0x06, botG = 0x16, botB = 0x2c;
+  // 上: 水面の明るさ  →  中: 海中  →  下: 深海
+  // 水の青は媒質が掛けるので、ここで濃くすると銀色の魚体が二重に青くなる。
+  const topR = 0xb4, topG = 0xd2, topB = 0xe0;
+  const midR = 0x3c, midG = 0x56, midB = 0x6c;
+  const botR = 0x10, botG = 0x1a, botB = 0x24;
 
   for (let y = 0; y < height; y++) {
     // equirectangular では y=0 が上方向（天頂/水面）
@@ -1934,102 +1765,38 @@ function createUnderWaterEnvMap(rendererRef) {
 function createOceanSphere() {
   if (!scene) return null;
 
-  // 上層→深層のグラデーションで海中の空気感を演出
-  const canvas = document.createElement("canvas");
-  const context = canvas.getContext("2d");
-  canvas.width = 512;
-  canvas.height = 512;
+  oceanSurface = new OceanSurface({
+    lowDetail: useLowSpecPreset,
+    surfaceLevel: OCEAN_SURFACE_LEVEL,
+    groundLevel: OCEAN_GROUND_LEVEL,
+  });
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.generateMipmaps = false;
-  texture.minFilter = THREE.LinearFilter;
-  texture.magFilter = THREE.LinearFilter;
-  updateOceanSphereGradient(texture, fogTuning);
-
-  const sphereGeo = new THREE.SphereGeometry(300, 32, 32);
+  const sphereGeo = new THREE.SphereGeometry(OCEAN_DRAW_DISTANCE, 32, 32);
   const sphereMat = new THREE.MeshBasicMaterial({
-    map: texture,
     side: THREE.BackSide,
     fog: false,
-    // 8bit CanvasTexture の緩い色変化で見える帯を微小ディザで崩す。
+    // 緩い色変化で見える帯を微小ディザで崩す。
     dithering: true,
-    // 天球は背景色だけを描く。深度を書かせると水中パスが天球上の
-    // surfaceLevelを実在する海面として拾い、水平な境界線を作ってしまう。
+    // 天球は背景色だけを描く。深度を書かせると水中パスが天球を
+    // 実在する面として拾い、水平な境界線を作ってしまう。
     depthWrite: false,
   });
+  applyUnderwaterBackdropToSphereMaterial(sphereMat);
 
   const oceanSphere = new THREE.Mesh(sphereGeo, sphereMat);
   scene.add(oceanSphere);
   return oceanSphere;
 }
 
-function updateOceanSphereGradient(texture, colors) {
-  const canvas = texture?.image;
-  const context = canvas?.getContext?.('2d');
-  if (!canvas || !context) {
-    return;
-  }
-
-  const signature = [colors.skyHighlight, colors.skyBlue, colors.deepBlue].join('|');
-  if (texture.userData.oceanGradientSignature === signature) {
-    return;
-  }
-
-  const gradient = context.createLinearGradient(0, 0, 0, canvas.height);
-  gradient.addColorStop(0, colors.skyHighlight);
-  gradient.addColorStop(0.15, colors.skyBlue);
-  gradient.addColorStop(0.5, colors.deepBlue);
-  gradient.addColorStop(1, '#051535');
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  texture.userData.oceanGradientSignature = signature;
-  texture.needsUpdate = true;
-}
-
-function createFadeOutGroundMaterial() {
-  const textureLoader = new THREE.TextureLoader();
-  const alphaMap = textureLoader.load("./models/groundAlfa.png");
-
-  alphaMap.minFilter = THREE.LinearFilter;
-  alphaMap.magFilter = THREE.LinearFilter;
-  alphaMap.wrapS = THREE.ClampToEdgeWrapping;
-  alphaMap.wrapT = THREE.ClampToEdgeWrapping;
-
-  const material = new THREE.MeshStandardMaterial({
-    color: toHex(OCEAN_COLORS.SEAFLOOR),
-    emissive: new THREE.Color('#1a2e22'), // フォグ内でも潰れないよう微弱な自発光
-    emissiveIntensity: 0.4,
-    transparent: true,
-    alphaMap,
-    // 半透明面を単一値のdepth bufferへ渡すと、alphaに関係なくPlane全体が
-    // 四角い深度面になる。色は通常どおりdepthTestし、媒質はmaterial内で処理する。
-    depthWrite: false,
-  });
-
-  material.roughness = 0.92;
-  material.metalness = 0.0;
-  applyUnderwaterMediumToGroundMaterial(material, heightFogConfig);
-  return material;
-}
-
 /**
- * 半透明の海底は画面全体のdepth-based passでは正しく扱えないため、
- * 不透明物と同じ吸収/backscatterをマテリアル側で適用する。
+ * 天球は手描きのグラデーションではなく、媒質が決める無限遠の色で塗る。
+ * 物体へ掛かる散乱光と同じ式なので、Planeの端でも描画距離の外でも
+ * 別の色が隣り合わず、境目も折れ目も出ない。
  */
-function applyUnderwaterMediumToGroundMaterial(material, config) {
+function applyUnderwaterBackdropToSphereMaterial(material) {
   const uniforms = {
-    uGroundFogColor: { value: config.color.clone() },
-    uGroundDirectAttenuation: { value: config.directAttenuation.clone() },
-    uGroundBackscatterAttenuation: { value: config.backscatterAttenuation.clone() },
-    uGroundDepthLightAttenuation: { value: config.depthLightAttenuation.clone() },
-    uGroundDistanceStart: { value: config.distanceStart },
-    uGroundDistanceEnd: { value: config.distanceEnd },
-    uGroundDistanceExponent: { value: config.distanceExponent },
-    uGroundSurfaceLevel: { value: config.surfaceLevel },
-    uGroundHeightFalloff: { value: config.heightFalloff },
-    uGroundHeightExponent: { value: config.heightExponent },
-    uGroundMaxOpacity: { value: config.maxOpacity },
+    ...createUnderwaterMediumUniforms(currentFogTuningConfig()),
+    ...oceanSurface.uniforms,
   };
   material.userData.underwaterMediumUniforms = uniforms;
   material.onBeforeCompile = (shader) => {
@@ -2038,107 +1805,118 @@ function applyUnderwaterMediumToGroundMaterial(material, config) {
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying float vGroundWorldY;'
+        '#include <common>\nvarying vec3 vBackdropWorldPosition;'
       )
       .replace(
         '#include <project_vertex>',
-        '#include <project_vertex>\nvGroundWorldY = (modelMatrix * vec4(transformed, 1.0)).y;'
+        '#include <project_vertex>\nvBackdropWorldPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;'
       );
 
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-varying float vGroundWorldY;
-uniform vec3 uGroundFogColor;
-uniform vec3 uGroundDirectAttenuation;
-uniform vec3 uGroundBackscatterAttenuation;
-uniform vec3 uGroundDepthLightAttenuation;
-uniform float uGroundDistanceStart;
-uniform float uGroundDistanceEnd;
-uniform float uGroundDistanceExponent;
-uniform float uGroundSurfaceLevel;
-uniform float uGroundHeightFalloff;
-uniform float uGroundHeightExponent;
-uniform float uGroundMaxOpacity;`
+varying vec3 vBackdropWorldPosition;
+${UNDERWATER_MEDIUM_GLSL}
+${OCEAN_SURFACE_GLSL}`
       )
       .replace(
         '#include <opaque_fragment>',
-        `#include <opaque_fragment>
-float groundViewDistance = length(vViewPosition);
-float groundDistanceNorm = clamp(
-  (groundViewDistance - uGroundDistanceStart) /
-    max(uGroundDistanceEnd - uGroundDistanceStart, 1e-5),
-  0.0,
-  1.0
-);
-float groundDistanceFog = pow(
-  smoothstep(0.0, 1.0, groundDistanceNorm),
-  uGroundDistanceExponent
-);
-float groundDepthBelowSurface = max(uGroundSurfaceLevel - vGroundWorldY, 0.0);
-float groundHeightFactor = 1.0 - exp(
-  -groundDepthBelowSurface * uGroundHeightFalloff
-);
-groundHeightFactor = clamp(
-  pow(groundHeightFactor, uGroundHeightExponent),
-  0.0,
-  1.0
-);
-float groundHeightDistanceFade = smoothstep(
-  uGroundDistanceStart,
-  uGroundDistanceStart + 10.0,
-  groundViewDistance
-);
-groundHeightFactor *= groundHeightDistanceFade;
-float groundMediumAmount = clamp(
-  groundDistanceFog * groundHeightFactor * uGroundMaxOpacity,
-  0.0,
-  1.0
-);
-float groundOpticalDistance = max(
-  groundViewDistance - uGroundDistanceStart,
-  0.0
-) * groundMediumAmount;
-vec3 groundTransmission = exp(
-  -uGroundDirectAttenuation * groundOpticalDistance
-);
-vec3 groundDepthIllumination = exp(
-  -uGroundDepthLightAttenuation *
-    groundDepthBelowSurface * groundHeightDistanceFade
-);
-vec3 groundScatterBuildUp = 1.0 - exp(
-  -uGroundBackscatterAttenuation * groundOpticalDistance
-);
-gl_FragColor.rgb =
-  gl_FragColor.rgb * groundTransmission * groundDepthIllumination +
-  uGroundFogColor * groundScatterBuildUp * groundMediumAmount;`
+        `vec3 backdropToEye = vBackdropWorldPosition - cameraPosition;
+float backdropDistance = length(backdropToEye);
+vec3 backdropRay = backdropToEye / max(backdropDistance, 1e-5);
+vec3 backdrop = underwaterVeil(backdropRay, cameraPosition.y, backdropDistance);
+gl_FragColor = vec4(oceanBackdrop(backdrop, backdropRay), 1.0);`
       );
   };
-  material.customProgramCacheKey = () => 'ground-underwater-medium-v1';
+  material.customProgramCacheKey = () => 'ocean-backdrop';
   material.needsUpdate = true;
 }
 
-function updateGroundUnderwaterMedium(material, config) {
-  const uniforms = material?.userData?.underwaterMediumUniforms;
-  if (!uniforms) {
-    return;
-  }
-  uniforms.uGroundFogColor.value.copy(config.color);
-  uniforms.uGroundDirectAttenuation.value.copy(config.directAttenuation);
-  uniforms.uGroundBackscatterAttenuation.value.copy(config.backscatterAttenuation);
-  uniforms.uGroundDepthLightAttenuation.value.copy(config.depthLightAttenuation);
-  uniforms.uGroundDistanceStart.value = config.distanceStart;
-  uniforms.uGroundDistanceEnd.value = config.distanceEnd;
-  uniforms.uGroundDistanceExponent.value = config.distanceExponent;
-  uniforms.uGroundSurfaceLevel.value = config.surfaceLevel;
-  uniforms.uGroundHeightFalloff.value = config.heightFalloff;
-  uniforms.uGroundHeightExponent.value = config.heightExponent;
-  uniforms.uGroundMaxOpacity.value = config.maxOpacity;
+// 海底も魚と同じ不透明な物として描き、同じ媒質を掛ける。
+function createSeabedMaterial() {
+  sandTexture = createSandTexture(renderer, useLowSpecPreset);
+  const material = new THREE.MeshStandardMaterial({
+    color: toHex(OCEAN_COLORS.SEAFLOOR),
+    roughness: 0.92,
+    metalness: 0,
+  });
+  material.onBeforeCompile = (shader) => {
+    applyUnderwaterMediumToShader(shader, waterUniforms);
+    Object.assign(shader.uniforms, oceanSurface.uniforms, {
+      uSand: { value: sandTexture.texture },
+    });
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying vec3 vGroundWorldPosition;'
+      )
+      .replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nvGroundWorldPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vGroundWorldPosition;
+${SEABED_GLSL}`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+Seabed seabed = seabedAt(vGroundWorldPosition, ${OCEAN_GROUND_LEVEL.toFixed(1)});
+diffuseColor.rgb *= seabed.shade;`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+vec3 dune = inverseTransformDirection(normal, viewMatrix);
+normal = normalize((viewMatrix * vec4(dune - vec3(seabed.slope.x, 0.0, seabed.slope.y), 0.0)).xyz);`
+      );
+  };
+  material.customProgramCacheKey = () => 'seabed';
+  patchUnderwaterSunVariationMaterial(material, underwaterSunVariation);
+  return material;
+}
+
+// 上を向いた面には砂が薄く積もり、横の面は暗い岩肌が見える。
+function createRockMaterial() {
+  const material = new THREE.MeshStandardMaterial({ color: 0x35362f, roughness: 1, metalness: 0 });
+  material.onBeforeCompile = (shader) => {
+    applyUnderwaterMediumToShader(shader, waterUniforms);
+    shader.uniforms.uSand = { value: sandTexture.texture };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRockPosition;')
+      .replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nvRockPosition = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;'
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRockPosition;\nuniform sampler2D uSand;')
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+// 砂の濃淡だけを大小2つの細かさで借りる。砂紋の高さは使わない。
+vec2 rockUv = vRockPosition.xz + vRockPosition.y * vec2(.7, .4);
+float speckle = texture2D(uSand, rockUv / 1.7).a * 2.0;
+float patches = texture2D(uSand, rockUv.yx / 41.0).a * 2.0;
+float up = inverseTransformDirection(normal, viewMatrix).y;
+diffuseColor.rgb *= speckle * speckle * (.35 + .8 * patches);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.12, .115, .085) * speckle,
+  .6 * smoothstep(.75, .98, up + (speckle - 1.0) * .5));`
+      );
+  };
+  material.customProgramCacheKey = () => 'seabed-rock';
+  patchUnderwaterSunVariationMaterial(material, underwaterSunVariation);
+  return material;
 }
 
 function updateInstancingMaterialUniforms(time) {
-  boidInstancing.setTailUniformTime(time);
+  boidInstancing.setSwimTime(time);
+  underwaterSunVariation.uniforms.uSunVariationTime.value = time;
   particleField?.setTime(time);
 }
 
@@ -2152,7 +1930,18 @@ function initParticleSystem() {
   if (!particleField) {
     particleField = new ParticleField(useLowSpecPreset);
   }
-  particleField.init(scene, renderer, camera, controls);
+  particleField.init(
+    scene,
+    renderer,
+    camera,
+    controls,
+    groundMesh?.position.y ?? -9,
+  );
+}
+
+function updateRockVisibility() {
+  // 砂は表側しか描かないので、砂の下から見上げるときは岩だけが宙に残らないようにする。
+  if (rocks) rocks.visible = camera.position.y > OCEAN_GROUND_LEVEL - 1;
 }
 
 // カメラ操作に応じて粒子ボリュームの中心とスケールを更新
@@ -2237,24 +2026,11 @@ function restoreFlockState(previousState, oldSettings, newSettings) {
   wasmBridge?.restoreState(previousState, oldSettings, newSettings);
 }
 
-// 3D モデルとマテリアルの保持用変数
-let boidModel = null;
-let boidModelLod = null;
-let originalMaterial = null;
-let originalMaterialLod = null;
-let predatorModel = null;
-let predatorMaterial = null;
+// モデル名 → 読み込みの Promise
+const fishModelLoads = new Map();
 
 // 前回の Unit 色分け状態を保持（OFF→ON 検知用）
 let lastShowUnitColors = false;
-
-// 捕食者の総数を計算
-function getPredatorCount() {
-  return settings.reduce(
-    (sum, s) => sum + (s.isPredator && s.count ? s.count : 0),
-    0
-  );
-}
 
 // 全 Boid の総数を取得
 function getTotalBoidCount() {
@@ -2269,7 +2045,7 @@ function getSpeciesSignature(specList = settings) {
   return specList
     .map(
       (s, index) =>
-        `${index}:${(s && s.count) || 0}:${s && s.isPredator ? 1 : 0}`
+        `${index}:${(s && s.count) || 0}:${s && s.isPredator ? 1 : 0}:${s && s.model}`
     )
     .join("|");
 }
@@ -2306,9 +2082,7 @@ function reinitializeFlockNow() {
     pendingSettingsSnapshot = null;
     return;
   }
-  const total = getTotalBoidCount();
-  cachedTotalBoidCount = total;
-  initInstancedBoids(total);
+  initInstancedBoids();
 
   if (pendingState?.count > 0) {
     restoreFlockState(pendingState, oldSettingsRef, newSettingsRef);
@@ -2342,205 +2116,65 @@ function scheduleFlockReinitialize() {
 }
 
 // インスタンシングメッシュを初期化（個体数に応じてバッファを確保）
-function initInstancedBoids(count) {
-  if (
-    !scene ||
-    !boidModel ||
-    !boidModelLod ||
-    !originalMaterial ||
-    !originalMaterialLod
-  ) {
-    console.warn("initInstancedBoids: required assets are not ready");
+function initInstancedBoids() {
+  if (!scene) {
+    console.warn("initInstancedBoids: scene is not ready");
     return;
   }
 
-  const initialized = boidInstancing.init(scene, {
-    count,
-    boidModel,
-    boidModelLod,
-    highMaterial: originalMaterial,
-    lowMaterial: originalMaterialLod,
-    predatorModel,
-  });
-
-  if (!initialized) {
+  boidInstancing.setSpecies(settings);
+  if (!boidInstancing.init(scene)) {
     console.error("Failed to initialize boid instancing");
     return;
   }
-
-  const meshes = boidInstancing.getMeshes();
-  instancedMeshHigh = meshes.high;
-  instancedMeshLow = meshes.low;
-
-  // 捕食者メッシュも最新設定に合わせて生成しておく
-  const predatorCount = getPredatorCount();
-  if (typeof boidInstancing.ensurePredatorMeshes === "function") {
-    boidInstancing.ensurePredatorMeshes(predatorCount);
+  // 泳ぎ始めるのを待たせず、使う魚だけを後から読む。
+  for (const species of settings) {
+    if (species.count > 0) loadFishModel(fishModelOf(species));
   }
 
   applyShadowDebugState();
-
-  if (instancedMeshHigh?.instanceColor) {
-    instancedMeshHigh.instanceColor.needsUpdate = true;
-  }
-  if (instancedMeshLow?.instanceColor) {
-    instancedMeshLow.instanceColor.needsUpdate = true;
-  }
 }
 
-function loadBoidModel(callback) {
-  const loader = new GLTFLoader();
-  const basePath = process.env.BASE_URL || "/"; // publicPath を取得
-  const textureLoader = new THREE.TextureLoader();
-  let pendingAssets = 3;
-  const notifyReady = () => {
-    pendingAssets = Math.max(0, pendingAssets - 1);
-    if (pendingAssets === 0) {
-      callback();
-    }
-  };
-  const texture = textureLoader.load(
-    "./models/fish.png", // テクスチャのパス
-    () => {
-      console.log("Texture loaded successfully.");
-    },
-    undefined,
-    (error) => {
-      console.error("An error occurred while loading the texture:", error);
-    }
-  );
-  const textureLod = textureLoader.load(
-    "./models/fish_lod.png", // テクスチャのパス
-    () => {
-      console.log("Texture loaded successfully.");
-    },
-    undefined,
-    (error) => {
-      console.error("An error occurred while loading the texture:", error);
-    }
-  );
-  texture.flipY = false;
-  texture.colorSpace = THREE.SRGBColorSpace; // sRGBカラー空間を使用
-  textureLod.flipY = false;
-  textureLod.colorSpace = THREE.SRGBColorSpace;
-
-  const predatorTexture = textureLoader.load(
-    "./models/fishPredetor.png",
-    () => {
-      console.log("Predator texture loaded successfully.");
-    },
-    undefined,
-    (error) => {
-      console.error(
-        "An error occurred while loading the predator texture:",
-        error
-      );
-    }
-  );
-  predatorTexture.flipY = false;
-  predatorTexture.colorSpace = THREE.SRGBColorSpace;
-
-  let boidMaterial = new THREE.MeshStandardMaterial({
-    color: 0xa8c4d8, // 海中の青銀色（イワシ・アジ系小型魚の色）
-    roughness: 0.25,      // 適度な光沢（ぎらつかない範囲）
-    metalness: 0.35,      // 魚体の濡れた質感
-    envMapIntensity: 1.0, // 環境マップ反射（控えめ）
-    transparent: false,
-    alphaTest: 0.5,
-    map: texture,
-    vertexColors: false,
-    vertexColor: 0xffffff,
-  });
-
-  let boidLodMaterial = new THREE.MeshStandardMaterial({
-    color: 0xa8c4d8, // 海中の青銀色
-    roughness: 0.40,      // LOD は少し落ち着いた質感
-    metalness: 0.25,      // 遠方は控えめな光沢
-    envMapIntensity: 0.7, // 環境マップ反射（LOD は控えめ）
-    transparent: false,
-    alphaTest: 0.5,
-    map: textureLod,
-    vertexColors: false,
-    vertexColor: 0xffffff,
-  });
-
-  originalMaterial = boidMaterial;
-  originalMaterialLod = boidLodMaterial;
-  predatorMaterial = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.4,       // 捕食者も落ち着いた光沢
-    metalness: 0.3,       // 大型魚の質感
-    envMapIntensity: 0.8, // 環境マップ反射
-    transparent: false,
-    alphaTest: 0.5,
-    map: predatorTexture,
-    vertexColors: false,
-    vertexColor: 0xffffff,
-  });
-  loader.load(
-    `./models/boidModel.glb`, // モデルのパス
-    (gltf) => {
-      boidModel = gltf.scene;
-
-      // マテリアルの transparent と alphaTest を変更
-      boidModel.traverse((child) => {
-        if (child.isMesh) {
-          child.material = boidMaterial; // 半透明を有効化
-        }
-      });
-
-      notifyReady();
-    },
-    undefined,
-    (error) => {
-      console.error("An error occurred while loading the model:", error);
-      notifyReady();
-    }
-  );
-
-  loader.load(
-    `./models/boidModel_lod.glb`, // LODモデルのパス
-    (gltf) => {
-      boidModelLod = gltf.scene;
-
-      // マテリアルの transparent と alphaTest を変更
-      boidModelLod.traverse((child) => {
-        if (child.isMesh) {
-          child.material = boidLodMaterial; // 半透明を有効化
-        }
-      });
-
-      notifyReady();
-    },
-    undefined,
-    (error) => {
-      console.error("An error occurred while loading the LOD model:", error);
-      notifyReady();
-    }
-  );
-
-  loader.load(
-    `./models/boidPredetorModel.glb`,
-    (gltf) => {
-      predatorModel = gltf.scene;
-      predatorModel.traverse((child) => {
-        if (child.isMesh) {
-          child.material = predatorMaterial;
-          child.castShadow = true;
-          child.receiveShadow = true;
-        }
-      });
-      notifyReady();
-    },
-    undefined,
-    (error) => {
-      console.error(
-        "An error occurred while loading the predator model:",
-        error
-      );
-      notifyReady();
-    }
-  );
+// 魚のモデルを読み込んで描画へ渡す。同じ魚は一度だけ読む。
+function loadFishModel(name) {
+  if (!fishModelLoads.has(name)) {
+    fishModelLoads.set(
+      name,
+      new GLTFLoader()
+        .loadAsync(`./models/${name}.glb`)
+        .then((gltf) => {
+          const lane = (lod, surface) => {
+            const mesh = gltf.scene.getObjectByName(lod);
+            const material = new THREE.MeshStandardMaterial({
+              roughness: 0.45, // これより滑らかだと太陽の反射が白飛びする
+              alphaTest: 0.5,
+              alphaToCoverage: !deviceProfile.isMobile, // MSAAでひれの縁をなめらかにする
+              map: mesh.material.map,
+              ...surface,
+            });
+            if (name === "sardine") {
+              material.userData.sidePhoto = true; // 真横からの写真を貼ったモデル
+            } else {
+              material.side = THREE.DoubleSide; // ひれは1枚の板
+              // 背の色や模様が反射で白く飛ばないようにする
+              material.roughness = 0.65;
+              material.metalness = 0.1;
+              material.color.set(0xc4c4c4);
+            }
+            return { geometry: mesh.geometry, material };
+          };
+          boidInstancing.addModel(name, {
+            near: lane("near", { metalness: 0.35, envMapIntensity: 1.0 }),
+            far: lane("far", { metalness: 0.25, envMapIntensity: 0.7 }),
+          });
+        })
+        .catch((error) => {
+          fishModelLoads.delete(name); // 次に使うときに読み直す
+          console.error(`${FISH_MODELS[name]}のモデルを読み込めませんでした`, error);
+        }),
+    );
+  }
+  return fishModelLoads.get(name);
 }
 
 function clearUnitVisuals() {
@@ -2960,28 +2594,17 @@ function animate(frameTimeMs) {
     wasmBridge?.endLocalitySample();
   }
 
-  const meshes = boidInstancing.getMeshes();
-  instancedMeshHigh = meshes.high;
-  instancedMeshLow = meshes.low;
-  const pipelineReady = fogPipeline?.isReady?.() ?? false;
-
-  if (!instancedMeshHigh || !instancedMeshLow) {
-    controls.update();
-    updateParticleUniforms();
-    livePerformanceMonitor.beginGpu(renderer.getContext());
-    if (pipelineReady) {
+  const submitRender = () => {
+    oceanSurface?.renderWaves(renderer, shaderTime);
+    if (fogPipeline?.isReady()) {
       fogPipeline.updateCameraUniforms(camera);
       fogPipeline.render(deltaTime);
     } else {
       renderer.render(scene, camera);
     }
-    livePerformanceMonitor.endGpu();
-    finishLivePerformanceFrame();
-    scheduleNextFrame();
-    return;
-  }
+  };
 
-  const { positions, orientations, velocities, stableIds } = browserBenchmark
+  const { positions, orientations, velocities, stableIds, speciesIds } = browserBenchmark
     ? browserBenchmark.measure('wasm_to_js_views', () => getWasmViews(count))
     : livePerformanceMonitor.measureJavascript(() => getWasmViews(count));
   latestBoidPositions = positions;
@@ -2989,39 +2612,24 @@ function animate(frameTimeMs) {
     wasmBridge?.getDiagnostics?.({ firstBoidX: true });
   }
 
-  const predatorCount = getPredatorCount();
   const updateInstancing = () => boidInstancing.update({
       count,
       positions,
       orientations,
       velocities,
       stableIds,
+      speciesIds,
       cameraPosition: camera.position,
-      originPosition: controls?.target,
-      predatorCount,
-      posRange: DEFAULT_SIMULATION_POS_RANGE,
       preserveLod: paused.value,
-      quantizePositions: browserBenchmarkConfig?.quantizePositions ?? false,
     });
-  const updateInfo = browserBenchmark
+  browserBenchmark
     ? browserBenchmark.measure('js_instance_packing', updateInstancing)
     : livePerformanceMonitor.measureJavascript(updateInstancing);
   updateBehaviorInspector(positions, stableIds);
 
-  const visibleCount =
-    updateInfo.visibleCount ?? Math.max(0, count - predatorCount);
-
-  if (
-    showUnitColors.value &&
-    instancedMeshHigh.instanceColor &&
-    instancedMeshLow.instanceColor
-  ) {
+  if (showUnitColors.value) {
     const diagnostics = wasmBridge?.getDiagnostics?.({ boidCount: count, unitMappings: true, unitDensities: true }) ?? null;
     const unitMappings = diagnostics?.unitMappings ?? null;
-    const highCount = updateInfo?.highCount ?? visibleCount;
-    const lowCount = updateInfo?.lowCount ?? visibleCount;
-    const highMap = updateInfo?.highInstanceToBoid ?? null;
-    const lowMap = updateInfo?.lowInstanceToBoid ?? null;
 
     if (unitMappings) {
       if (unitIdScratchSize !== count) {
@@ -3044,69 +2652,26 @@ function animate(frameTimeMs) {
 
       const applyDensityColor = Boolean(unitDensities && densityCount > 0);
 
-      for (let inst = 0; inst < highCount; inst++) {
-        const boidIndex = highMap ? highMap[inst] : inst;
-        const unitId =
-          boidIndex >= 0 && boidIndex < unitIdScratchSize
-            ? unitIdScratch[boidIndex]
-            : -1;
-
-        if (applyDensityColor && unitId >= 0 && unitId < densityCount) {
-          const density = unitDensities[unitId];
-          const normalized = Math.min(Math.max(density * densityScale, 0), 1);
-          const hue = hueMax - normalized * hueSpan;
-          unitColor.setHSL(hue, 0.85, 0.55);
-        } else if (unitId >= 0) {
-          unitColor.setHSL((unitId % 100) / 100, 0.8, 0.6);
-        } else {
-          unitColor.setRGB(1, 0, 0);
+      for (const { mesh, boids } of boidInstancing.getLanes()) {
+        for (let inst = 0; inst < mesh.count; inst++) {
+          const unitId = unitIdScratch[boids[inst]];
+          if (applyDensityColor && unitId >= 0 && unitId < densityCount) {
+            const density = unitDensities[unitId];
+            const normalized = Math.min(Math.max(density * densityScale, 0), 1);
+            const hue = hueMax - normalized * hueSpan;
+            unitColor.setHSL(hue, 0.85, 0.55);
+          } else if (unitId >= 0) {
+            unitColor.setHSL((unitId % 100) / 100, 0.8, 0.6);
+          } else {
+            unitColor.setRGB(1, 0, 0);
+          }
+          mesh.setColorAt(inst, unitColor);
         }
-
-        instancedMeshHigh.setColorAt(inst, unitColor);
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       }
-
-      for (let inst = 0; inst < lowCount; inst++) {
-        const boidIndex = lowMap ? lowMap[inst] : inst;
-        const unitId =
-          boidIndex >= 0 && boidIndex < unitIdScratchSize
-            ? unitIdScratch[boidIndex]
-            : -1;
-
-        if (applyDensityColor && unitId >= 0 && unitId < densityCount) {
-          const density = unitDensities[unitId];
-          const normalized = Math.min(Math.max(density * densityScale, 0), 1);
-          const hue = hueMax - normalized * hueSpan;
-          unitColor.setHSL(hue, 0.85, 0.55);
-        } else if (unitId >= 0) {
-          unitColor.setHSL((unitId % 100) / 100, 0.8, 0.6);
-        } else {
-          unitColor.setRGB(1, 0, 0);
-        }
-
-        instancedMeshLow.setColorAt(inst, unitColor);
-      }
-
-      instancedMeshHigh.instanceColor.needsUpdate = true;
-      instancedMeshLow.instanceColor.needsUpdate = true;
     }
-  } else if (
-    lastShowUnitColors &&
-    instancedMeshHigh.instanceColor &&
-    instancedMeshLow.instanceColor
-  ) {
-    const whiteColor = new THREE.Color(1, 1, 1);
-    const highCount = updateInfo?.highCount ?? visibleCount;
-    const lowCount = updateInfo?.lowCount ?? visibleCount;
-
-    for (let i = 0; i < highCount; i++) {
-      instancedMeshHigh.setColorAt(i, whiteColor);
-    }
-    for (let i = 0; i < lowCount; i++) {
-      instancedMeshLow.setColorAt(i, whiteColor);
-    }
-    instancedMeshHigh.instanceColor.needsUpdate = true;
-    instancedMeshLow.instanceColor.needsUpdate = true;
-    console.log("✓ Reset vertex colors to white (OFF mode)");
+  } else if (lastShowUnitColors) {
+    for (const { mesh } of boidInstancing.getLanes()) mesh.instanceColor = null;
   }
 
   lastShowUnitColors = showUnitColors.value;
@@ -3129,12 +2694,9 @@ function animate(frameTimeMs) {
     speciesEnvelopeHudText.value = "";
   }
 
-  // 起動直後だけ、クラスタ中心に注視点を滑らかに合わせる。
-  let startupClusterData = null;
-  if (wasmBridge && shouldAutoLookAtClusterCenter()) {
-    startupClusterData = wasmBridge.getDiagnostics?.({ speciesClusters: true })?.speciesClusters ?? null;
+  if (!paused.value && !browserBenchmark) {
+    followSchool(deltaTime);
   }
-  updateStartupCameraLookAt(startupClusterData, deltaTime);
 
   // クラスター表示も更新頻度を間引く（中心推定の確認用途）
   if (showSpeciesClusters.value && wasmBridge) {
@@ -3158,14 +2720,7 @@ function animate(frameTimeMs) {
 
   controls.update();
   updateParticleUniforms();
-  const submitRender = () => {
-    if (pipelineReady) {
-      fogPipeline.updateCameraUniforms(camera);
-      fogPipeline.render(deltaTime);
-    } else {
-      renderer.render(scene, camera);
-    }
-  };
+  updateRockVisibility();
   if (browserBenchmark) {
     browserBenchmark.beginGpu(renderer.getContext());
     browserBenchmark.measure('render_submission_cpu', submitRender);
@@ -3232,9 +2787,7 @@ onMounted(() => {
   }
 
   initThreeJS();
-  loadBoidModel(() => {
-    console.log("Boid model loaded successfully.");
-
+  loadFishModel("sardine").then(() => {
     boidAssetsReady = true;
     if (browserBenchmarkConfig) {
       wasmBridge?.configureBenchmarkDiagnostics({
@@ -3386,17 +2939,7 @@ watch(
       previousSettingsSnapshot = snapshotSettingsList(settings);
     }
 
-    const predators = getPredatorCount();
-    if (typeof boidInstancing.ensurePredatorMeshes === "function") {
-      boidInstancing.ensurePredatorMeshes(predators);
-    }
-    const predatorMeshes =
-      typeof boidInstancing.getPredatorMeshes === "function"
-        ? boidInstancing.getPredatorMeshes()
-        : [];
-    for (const mesh of predatorMeshes) {
-      mesh.visible = false;
-    }
+    boidInstancing.setSpecies(settings);
   },
   { deep: true }
 );

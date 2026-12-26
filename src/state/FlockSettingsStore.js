@@ -2,10 +2,11 @@ import { reactive, computed, toRaw } from 'vue';
 
 const STORAGE_KEY = 'boids_settings';
 // 設定キャッシュ互換性（メジャーバージョン）
-// - 重大な挙動変更（パラメータの意味変更/追加/削除）が入った場合に +1 する。
+// - 重大な挙動変更（パラメータの意味変更/追加/削除）や、保存済みの設定を新しい既定値へ
+//   置き換えたい場合に +1 する。既定値を直しただけなら上げず、利用者の設定を残す。
 // - メジャーが一致しない（または未保存=旧ユーザ）場合は、localStorage の設定を使わず
 //   デフォルト設定で上書きし、再アクセス時の「変な動き」を防ぐ。
-const SETTINGS_SCHEMA_MAJOR_VERSION = 2;
+const SETTINGS_SCHEMA_MAJOR_VERSION = 15;
 const STORAGE_VERSION_KEY = 'boids_settings_schema_major';
 const DEFAULT_SPECIES_FALLBACK = {
   species: 'Species',
@@ -18,19 +19,24 @@ const DEFAULT_SPECIES_FALLBACK = {
   alignmentRange: 1,
   maxSpeed: 0.35,
   minSpeed: 0,
-  // maxTurnAngle は「最大曲率（移動距離あたりの回転量）」。
-  maxTurnAngle: 0.75,
+  // maxTurnAngle は旋回角速度の上限。
+  maxTurnAngle: 0.35,
   maxNeighbors: 4,
+  torqueStrength: 3,
   horizontalTorque: 0.03,
-  torqueStrength: 1.0,
-  lambda: 0.8,
+  lambda: 1,
   tau: 0.8,
   velocityEpsilon: 0.0001,
   predatorAlertRadius: 1,
   isPredator: false,
   speciesId: 0,
-  densityReturnStrength: 10.0,
-  schoolPullEnabled: true,
+  schoolCohesion: 6,
+  schoolSize: 200,
+  wander: 0.1,
+  glide: 0.2,
+  model: 'sardine',
+  bodyScale: 1,
+  bodyTint: '#ffffff',
 };
 
 /**
@@ -131,8 +137,7 @@ export function createFlockSettingsStore(defaultSettings = [], defaultSystem = {
 
   /**
    * 保存済み設定から「個体数(count)」だけを抜き出す。
-   * - speciesId がある場合はそれを優先してキー化する（名前変更に強い）
-   * - ない場合は species 名 + predator フラグで一致させる
+   * species 名と predator フラグで一致させる。番号は既定の魚種が変わるとずれるので使わない。
    */
   function tryLoadSpeciesCountsFromStorage() {
     const snapshot = readStorageSnapshot();
@@ -153,11 +158,6 @@ export function createFlockSettingsStore(defaultSettings = [], defaultSystem = {
       const count = Math.max(0, Math.floor(rawCount));
       const isPredator = Boolean(entry.isPredator);
       const species = typeof entry.species === 'string' ? entry.species : '';
-      const speciesId = Number(entry.speciesId);
-
-      if (Number.isFinite(speciesId)) {
-        counts.set(`id:${speciesId}|pred:${isPredator}`, count);
-      }
       if (species) {
         counts.set(`name:${species}|pred:${isPredator}`, count);
       }
@@ -179,16 +179,7 @@ export function createFlockSettingsStore(defaultSettings = [], defaultSystem = {
         return;
       }
       const isPredator = Boolean(entry.isPredator);
-      const speciesId = Number(entry.speciesId);
-      const species = typeof entry.species === 'string' ? entry.species : '';
-
-      let nextCount;
-      if (Number.isFinite(speciesId)) {
-        nextCount = countsMap.get(`id:${speciesId}|pred:${isPredator}`);
-      }
-      if (!Number.isFinite(nextCount) && species) {
-        nextCount = countsMap.get(`name:${species}|pred:${isPredator}`);
-      }
+      const nextCount = countsMap.get(`name:${entry.species}|pred:${isPredator}`);
       if (Number.isFinite(nextCount)) {
         entry.count = Math.max(0, Math.floor(nextCount));
       }
@@ -299,6 +290,7 @@ export function createFlockSettingsStore(defaultSettings = [], defaultSystem = {
 
     candidate.isPredator = false;
     candidate.count = 0;
+    candidate.speciesId = Math.max(-1, ...settings.map((s) => s.speciesId ?? 0)) + 1;
     candidate.species = ensureUniqueName(candidate.species, new Set(settings.map((s) => s.species)));
     settings.push(candidate);
     return candidate;
@@ -370,23 +362,22 @@ function sanitizeSpeciesEntry(entry = {}, fallback = DEFAULT_SPECIES_FALLBACK) {
   result.alignmentRange = Math.max(0, toFinite(merged.alignmentRange, base.alignmentRange ?? 0));
   result.maxSpeed = Math.max(0, toFinite(merged.maxSpeed, base.maxSpeed ?? 0));
   result.minSpeed = Math.max(0, toFinite(merged.minSpeed, base.minSpeed ?? 0));
-  // maxTurnAngle は「最大曲率（移動距離あたりの回転量）」。
+  // maxTurnAngle は旋回角速度の上限。
   result.maxTurnAngle = Math.max(0, toFinite(merged.maxTurnAngle, base.maxTurnAngle ?? 0));
+  result.torqueStrength = Math.max(0, toFinite(merged.torqueStrength, base.torqueStrength ?? 3));
   result.horizontalTorque = toFinite(merged.horizontalTorque, base.horizontalTorque ?? 0);
-  result.torqueStrength = toFinite(merged.torqueStrength, base.torqueStrength ?? 0);
   result.lambda = toFinite(merged.lambda, base.lambda ?? 0);
   result.tau = toFinite(merged.tau, base.tau ?? 0);
   result.velocityEpsilon = Math.max(0, toFinite(merged.velocityEpsilon, base.velocityEpsilon ?? 0.0001));
   result.predatorAlertRadius = Math.max(0, toFinite(merged.predatorAlertRadius, base.predatorAlertRadius ?? 1));
-  const baseReturnStrength = base.densityReturnStrength ?? base.centerAttractStrength ?? 0;
-  const mergedReturnStrength =
-    merged.densityReturnStrength ?? merged.centerAttractStrength ?? baseReturnStrength;
-  result.densityReturnStrength = Math.max(0, toFinite(mergedReturnStrength, baseReturnStrength));
-
   const speciesName = typeof merged.species === 'string' ? merged.species.trim() : '';
   result.species = speciesName || base.species || DEFAULT_SPECIES_FALLBACK.species;
   result.isPredator = Boolean(merged.isPredator);
-  result.schoolPullEnabled = Boolean(merged.schoolPullEnabled);
+  result.schoolCohesion = Math.max(0, toFinite(merged.schoolCohesion, base.schoolCohesion ?? 0));
+  result.schoolSize = Math.max(1, toFinite(merged.schoolSize, base.schoolSize ?? 200));
+  result.wander = Math.max(0, toFinite(merged.wander, base.wander ?? 0.1));
+  result.glide = Math.min(0.6, Math.max(0, toFinite(merged.glide, base.glide ?? 0.2)));
+  result.bodyScale = Math.max(0.1, toFinite(merged.bodyScale, base.bodyScale ?? 1));
 
   return result;
 }

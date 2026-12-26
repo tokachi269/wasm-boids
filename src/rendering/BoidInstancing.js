@@ -1,508 +1,350 @@
 import * as THREE from 'three';
+import { applyUnderwaterSunVariationToShader } from './UnderwaterSunVariation.js';
+import { applyUnderwaterMediumToShader } from './UnderwaterMedium.js';
+import { fishModelOf } from '../state/flockDefaults.mjs';
+
+const FULL_TURN = Math.PI * 2;
+const TWO_SIDED_NORMAL = THREE.ShaderChunk.normal_fragment_begin
+  .replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0');
+const MAX_SPECIES = 16; // シェーダーへ渡す種ごとの見た目の上限
+// モデルはどれも同じ全長で、頭の先が z=MODEL_HEAD。
+const MODEL_LENGTH = 0.4853;
+const MODEL_HEAD = 0.151;
+const SIMULATION_CLOCK = 5; // シミュレーション内部の時計は実時間の5倍で進む
+// 尾を1回振って進む距離 (体長)。魚はほぼ一定で、速く泳ぐときは振る回数を増やす。
+const BODY_LENGTHS_PER_BEAT = 1;
+const TAIL_AMPLITUDE = 0.1; // 巡航中の尾の振れ幅 (体長)
+// 惰性で進むときに遅くなる速さ (1/秒)。boid_unit.cpp の kWaterDrag を実時間に直した値。
+const WATER_DRAG = 0.5;
+// 体が泳いだ道筋に沿って曲がる割合。残りは横滑りになる。
+const TURN_FOLLOW = 0.6;
+// 泳ぎ方。体のどこから波打つか (大きいほど尾の近くだけ)、体に乗る波の数、曲がれる限度 (頭から尾まで、rad)
+const SWIM_STYLES = {
+  slender: { concentration: 1.9, waves: 1.0, flexibility: 1.1 }, // 細長い魚は体の前のほうから波打つ
+  standard: { concentration: 2.4, waves: 0.9, flexibility: 0.9 },
+  deep: { concentration: 2.8, waves: 0.8, flexibility: 0.8 }, // 体高のある魚は体の後ろ半分
+  cruiser: { concentration: 3.6, waves: 0.75, flexibility: 0.55 }, // 大型の回遊魚は硬い体で尾だけを強く振る
+};
+const MODEL_SWIM_STYLE = {
+  kamasu: 'slender',
+  isaki: 'deep',
+  madai: 'deep',
+  katsuo: 'cruiser',
+  kanpachi: 'cruiser',
+  buri: 'cruiser',
+};
+// 頭から尾への位置 s (0〜1) での背骨。xy=横と前後の位置、zw=その場所の体の右向き (横, 前後)。
+const SPINE_SHADER = `
+attribute vec4 instancePos;
+attribute vec4 instanceQuat;
+attribute vec4 instanceSwim;
+uniform vec4 uSpeciesLook[${MAX_SPECIES}];
+uniform vec2 uSpeciesSwim[${MAX_SPECIES}];
+vec3 quatTransform(vec3 v, vec4 q) {
+  vec3 t = 2.0 * cross(q.xyz, v);
+  return v + q.w * t + cross(q.xyz, t);
+}
+vec4 spineAt(float z) {
+  float s = clamp((${MODEL_HEAD} - z) / ${MODEL_LENGTH}, 0.0, 1.0);
+  vec2 style = uSpeciesSwim[int(instanceSwim.z + 0.5)];
+  // 頭はわずかに、尾へ向かうほど大きく振れる。波は頭から尾へ伝わる。
+  float rise = pow(s, style.x - 1.0);
+  float width = instanceSwim.x * (0.2 * (1.0 - s) * (1.0 - s) + rise * s);
+  float widthSlope = instanceSwim.x * (0.4 * (s - 1.0) + style.x * rise);
+  float wave = instancePos.w - style.y * s;
+  // 曲がるときは、体が弧に沿う。
+  float back = -z / ${MODEL_LENGTH};
+  float bend = instanceSwim.y;
+  float side = width * sin(wave) + 0.5 * bend * back * back;
+  float slope = widthSlope * sin(wave) - width * style.y * cos(wave) + bend * back;
+  float shorten = bend * bend * back * back * back / 6.0;
+  return vec4(side * ${MODEL_LENGTH}, (shorten - back) * ${MODEL_LENGTH}, vec2(1.0, slope) / sqrt(1.0 + slope * slope));
+}`;
+// GPU へ送る1匹分の並び: 位置(3) 尾の位相(1) 向き(4) 振れ幅・曲がり・種番号・個体差(4)
+const INSTANCE_STRIDE = 12;
+// 次のフレームまで覚えておく、泳いで見える魚1匹分の並び: 速度(3) 曲がり(1) 尾の位相(1) 推力(1)
+const MEMORY_STRIDE = 6;
+// 前のフレームでの描き方。遠くの動かない魚は、重い泳ぎの記憶に触れずこれだけを見る。
+const NEAR = 1;
+const FAR = 2;
+const SWIMMING = 4;
 
 /**
  * Boid のインスタンシング描画管理クラス。
- * ハイ/ロー LOD インスタンスを三重バッファで更新し、尾びれアニメ用の uniform を注入します。
+ * 魚のモデルごとに近距離用と遠距離用のメッシュを持ち、三重バッファで更新し、泳ぐ動きを頂点シェーダーへ加えます。
  */
 export class BoidInstancing {
   constructor({
-    tailAnimation,
-    tripleBufferSize = 3,        // インスタンス更新に用いるバッファ数（遅延許容量）
-    hiddenPosition = 1e6,        // 非表示時に退避させる座標
-    identityQuaternion = [0, 0, 0, 1], // 非表示時に適用する無回転クォータニオン
+    sunVariation,
+    mediumUniforms,
+    tripleBufferSize = 3,       // インスタンス更新に用いるバッファ数（遅延許容量）
     lodNearDistanceSq = 4,       // ハイポリ表示に切り替える距離²（約2m）
     lodMidDistanceSq = 25,       // LOD メッシュ＋アニメを行う距離²（約5m）
-    forceLowLod = false,         // 狭い画面では距離に関係なくローポリを使う
   } = {}) {
-    this.tailAnimation = tailAnimation;
+    this.sunVariation = sunVariation;
+    this.mediumUniforms = mediumUniforms;
     this.tripleBufferSize = tripleBufferSize;
-    this.hiddenPosition = hiddenPosition;
-    this.identityQuaternion = identityQuaternion;
     this.lodNearDistanceSq = lodNearDistanceSq;
     this.lodMidDistanceSq = lodMidDistanceSq;
-    this.forceLowLod = Boolean(forceLowLod);
     this.streamUsage = THREE.StreamDrawUsage ?? THREE.DynamicDrawUsage;
 
     this.scene = null;
-    this.count = 0;
 
-    this.instancedMeshHigh = null;
-    this.instancedMeshLow = null;
+    this.models = new Map(); // モデル名 → { near, far } の形と材質。届いた順に入る
+    this.groups = new Map(); // モデル名 → { capacity, near, far }。near/far は描画する1組
     this.instancingMaterials = new Set();
+    this.shadowsEnabled = true;
 
-    this.bufferSetHigh = null;
-    this.bufferSetLow = null;
-    this.tailPhaseSeeds = null;
+    this.memory = null; // stable ID で引く、個体ごとの記憶
     this.bufferCursor = 0;
+    this.swimEnabled = true;
+    this.swimTime = 0;
+    this.previousSwimTime = 0;
 
-    this.previousVelocities = null;
-    this.previousLodFlags = null;
-
-    this.predatorModel = null;
-    this.predatorMeshes = [];
-    this.predatorMeshCountCache = -1;
-
-    // instancePos を 16bit normalized で送るための量子化設定
-    // extent は「原点からの半径[m]」で、ローカル範囲は [-extent, extent]（全幅 2*extent）
-    this.positionQuantization = {
-      // NOTE: ここは「安全側の下限値」。実運用では update() の posRange ヒントで拡張される。
-      extent: 64,
-      originSnap: 1.0,
-      // 現在フレームの走査で得た範囲を、次フレームの量子化範囲に使う。
-      // 追加の全個体走査を避けつつ、群れが注視点から離れても固定範囲へ clamp されないようにする。
-      previousBounds: {
-        valid: false,
-        minX: 0,
-        minY: 0,
-        minZ: 0,
-        maxX: 0,
-        maxY: 0,
-        maxZ: 0,
-      },
+    // 種番号で引く見た目。xyz=模様へ掛ける色、w=モデルの倍率
+    this.speciesLook = {
+      value: Array.from({ length: MAX_SPECIES }, () => new THREE.Vector4(1, 1, 1, 1)),
     };
-    this.positionQuantUniforms = {
-      uInstanceOrigin: { value: new THREE.Vector3() },
-      uInstanceExtent: { value: this.positionQuantization.extent },
+    this.speciesGroups = [];
+    // 種番号で引く泳ぎ方。x=波打ちの寄り方、y=頭から尾までの位相差
+    this.speciesSwim = {
+      value: Array.from({ length: MAX_SPECIES }, () => new THREE.Vector2(2, 6)),
     };
+    this.speciesMotion = [];
   }
 
-  init(scene, {
-    count,
-    boidModel,
-    boidModelLod,
-    highMaterial,
-    lowMaterial,
-    predatorModel = null,
-  }) {
-    if (!scene || !boidModel || !boidModelLod || !highMaterial || !lowMaterial) {
-      console.error('BoidInstancing.init: missing required arguments.');
-      return false;
-    }
-    if (!boidModel.children?.length || !boidModel.children[0].geometry) {
-      console.error('BoidInstancing.init: invalid high model.');
-      return false;
-    }
-    if (!boidModelLod.children?.length || !boidModelLod.children[0].geometry) {
-      console.error('BoidInstancing.init: invalid LOD model.');
-      return false;
-    }
-
-    this.dispose(scene);
-
-    this.scene = scene;
-    this.count = count;
-    if (predatorModel) {
-      this.predatorModel = predatorModel;
-    }
-
-    const highMaterialClone = highMaterial.clone();
-    const lowMaterialClone = lowMaterial.clone();
-    this.patchMaterial(highMaterialClone);
-    this.patchMaterial(lowMaterialClone);
-
-    // モデルごとの頂点属性を複製してから必要な属性を追加する
-    const highGeometry = boidModel.children[0].geometry.clone();
-    const lowGeometry = boidModelLod.children[0].geometry.clone();
-    this.ensureBodyCoordAttribute(highGeometry);
-    this.ensureBodyCoordAttribute(lowGeometry);
-
-    this.instancedMeshHigh = new THREE.InstancedMesh(highGeometry, highMaterialClone, count);
-    this.configureInstancedMesh(this.instancedMeshHigh, highMaterialClone);
-
-    this.instancedMeshLow = new THREE.InstancedMesh(lowGeometry, lowMaterialClone, count);
-    this.configureInstancedMesh(this.instancedMeshLow, lowMaterialClone, {
-      castShadow: false,
-      receiveShadow: false,
+  /** 種ごとの大きさ・色・モデルを反映する。描画中の組は残す。個体数やモデルの変更後は init が必要。 */
+  setSpecies(speciesList) {
+    const tint = new THREE.Color();
+    for (const group of this.groups.values()) group.capacity = 0;
+    this.speciesGroups = speciesList.slice(0, MAX_SPECIES).map((species, index) => {
+      const scale = species.bodyScale ?? 1;
+      tint.set(species.bodyTint ?? '#ffffff');
+      this.speciesLook.value[index].set(tint.r, tint.g, tint.b, scale);
+      const model = fishModelOf(species);
+      const style = SWIM_STYLES[MODEL_SWIM_STYLE[model] ?? 'standard'];
+      this.speciesSwim.value[index].set(style.concentration, style.waves * FULL_TURN);
+      // 1秒に進む体長へ直す倍率と、巡航の速さに対する割合へ直す倍率。
+      this.speciesMotion[index] = {
+        bodyLengths: SIMULATION_CLOCK / (MODEL_LENGTH * scale),
+        effort: 1 / Math.max(species.maxSpeed || 0, 0.01),
+        flexibility: style.flexibility,
+      };
+      if (!this.groups.has(model)) this.groups.set(model, { capacity: 0, near: null, far: null });
+      const group = this.groups.get(model);
+      group.capacity += Math.max(0, species.count || 0);
+      return group;
     });
+  }
 
-    scene.add(this.instancedMeshHigh);
-    scene.add(this.instancedMeshLow);
+  /** 読み込んだモデルを登録する。描画中なら、その魚はここから見え始める。 */
+  addModel(name, { near, far }) {
+    this.models.set(name, { near, far });
+    if (this.scene) this.createGroupMeshes(name);
+  }
 
-    this.bufferSetHigh = this.createBufferSet(count);
-    this.bufferSetLow = this.createBufferSet(count);
-    this.resetBufferSetToHidden(this.bufferSetHigh);
-    this.resetBufferSetToHidden(this.bufferSetLow);
-
-    this.tailPhaseSeeds = this.createTailPhaseArray(count);
-    this.applyTailPhaseSeeds(this.bufferSetHigh, this.tailPhaseSeeds);
-    this.applyTailPhaseSeeds(this.bufferSetLow, this.tailPhaseSeeds);
-
-    this.bufferCursor = 0;
-    this.applyBufferSet(this.instancedMeshHigh, this.bufferSetHigh, this.bufferCursor);
-    this.applyBufferSet(this.instancedMeshLow, this.bufferSetLow, this.bufferCursor);
-
-    this.instancedMeshHigh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-    this.instancedMeshLow.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-    // 初期フレームで「未初期化の位置」が表示されないよう、update で詰めるまでは描画しない
-    this.instancedMeshHigh.count = 0;
-    this.instancedMeshLow.count = 0;
-
-    this.previousVelocities = null;
-    this.previousLodFlags = null;
-    this.positionQuantization.previousBounds.valid = false;
-
-    if (this.scene && this.predatorModel) {
-      this.ensurePredatorMeshes(0);
+  init(scene) {
+    if (!scene) {
+      console.error('BoidInstancing.init: missing scene.');
+      return false;
     }
-
+    this.dispose();
+    this.scene = scene;
+    for (const name of this.groups.keys()) this.createGroupMeshes(name);
     return true;
   }
 
+  createGroupMeshes(name) {
+    const group = this.groups.get(name);
+    const model = this.models.get(name);
+    if (!group || !model || group.near || group.capacity === 0) return;
+    group.near = this.createLane(model.near, group.capacity);
+    group.far = this.createLane(model.far, group.capacity);
+    this.setShadowsEnabled(this.shadowsEnabled);
+  }
+
+  createLane(source, capacity) {
+    const material = source.material.clone();
+    if (material.userData.sidePhoto) material.defines.SIDE_PHOTO = '';
+    this.patchMaterial(material);
+    const mesh = new THREE.InstancedMesh(source.geometry.clone(), material, capacity);
+    mesh.frustumCulled = false;
+    mesh.customDepthMaterial = this.createDepthMaterial(material);
+    mesh.customDistanceMaterial = this.createDistanceMaterial(material);
+    mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+    const buffers = Array.from({ length: this.tripleBufferSize }, () =>
+      new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * INSTANCE_STRIDE), INSTANCE_STRIDE)
+        .setUsage(this.streamUsage));
+    this.applyBuffer(mesh, buffers[0]);
+    // update で詰めるまでは描画しない
+    mesh.count = 0;
+    mesh.visible = false;
+    this.scene.add(mesh);
+    return { mesh, buffers, boids: new Uint32Array(capacity) };
+  }
+
+  /** 描画中の組。boids[i] は mesh の i 番目に描いた個体の番号。 */
+  getLanes() {
+    return [...this.groups.values()].flatMap(({ near, far }) => (near ? [near, far] : []));
+  }
+
+  /** 影を落とすのは近くの魚だけ。 */
+  setShadowsEnabled(enabled) {
+    this.shadowsEnabled = enabled;
+    for (const { near, far } of this.groups.values()) {
+      if (!near) continue;
+      near.mesh.castShadow = near.mesh.receiveShadow = enabled;
+      far.mesh.castShadow = far.mesh.receiveShadow = false;
+    }
+  }
+
   /**
- * シミュレーション出力を三重バッファへ書き込み、LOD ごとにインスタンスを切り替える。
- *
- * NOTE:
- *  - 以前は High/Low を両方 count 個描画し、非表示側を hiddenPosition へ退避していました。
- *    その方法だと GPU は常に「High+Low 両方」を処理します（頂点処理/影/ポストプロセスの前段が倍）。
- *  - ここでは「各 LOD を詰めて書き込み、mesh.count を High/Low で分ける」ことで
- *    GPU の実処理インスタンス数を減らします。
- *
- * 互換のため、App.vue 側で色付けを行う用途に「instanceIndex → boidIndex」の対応表も返します。
- */
-update({
-  count,
-  positions,
-  orientations,
-  velocities,
-  stableIds,
-  cameraPosition,
-  predatorCount = 0,
-  posRange,
-  originPosition,
-  preserveLod = false,
-  quantizePositions = false,
-}) {
-  if (!this.instancedMeshHigh || !this.instancedMeshLow || !this.bufferSetHigh || !this.bufferSetLow) {
-    return { visibleCount: 0, lodFlags: null };
-  }
-  if (!positions || !orientations) {
-    return { visibleCount: 0, lodFlags: null };
-  }
+   * シミュレーションの結果を三重バッファへ詰める。近い魚と遠い魚を別の組へ詰め、
+   * GPU が描くインスタンスを必要な数だけにする。
+   * 全個体を毎フレーム通るので、ループの中で配列やオブジェクトを作らない。
+   */
+  update({
+    count,
+    positions,
+    orientations,
+    velocities,
+    stableIds,
+    speciesIds,
+    cameraPosition,
+    preserveLod = false,
+  }) {
+    if (!positions || !orientations || !velocities || !stableIds || !speciesIds) return;
 
-  const currentIndex = this.bufferCursor;
-  const nextIndex = (currentIndex + 1) % this.tripleBufferSize;
+    const currentIndex = this.bufferCursor;
+    this.bufferCursor = (currentIndex + 1) % this.tripleBufferSize;
 
-  const tailEnabled = (this.tailAnimation?.uniforms?.uTailEnable?.value ?? 0) > 0.5;
-  if (tailEnabled) {
-    this.ensureTailRuntimeBuffers(count);
-    this.ensureTailSeedCapacity(count);
-  }
-  const lodFlags = this.ensureLodFlagBuffer(count);
+    const { memory, drawn } = this.memoryFor(count);
+    const lanes = this.getLanes();
+    for (const lane of lanes) this.beginWrite(lane, currentIndex);
 
-  const highPosAttr = this.bufferSetHigh.pos[currentIndex];
-  const highQuatAttr = this.bufferSetHigh.quat[currentIndex];
-  const highTailParamsAttr = this.bufferSetHigh.tailParams[currentIndex];
-  const highTailPhaseAttr = this.bufferSetHigh.tailPhase[currentIndex];
-  const lowPosAttr = this.bufferSetLow.pos[currentIndex];
-  const lowQuatAttr = this.bufferSetLow.quat[currentIndex];
-  const lowTailParamsAttr = this.bufferSetLow.tailParams[currentIndex];
-  const lowTailPhaseAttr = this.bufferSetLow.tailPhase[currentIndex];
+    const { x: camX, y: camY, z: camZ } = cameraPosition;
+    const { speciesGroups, speciesMotion, swimEnabled } = this;
+    // 大きい魚は遠くでも大きく見えるので、体長に比例した距離で切り替える。
+    const nearSq = speciesGroups.map((_, id) =>
+      this.lodNearDistanceSq * this.speciesLook.value[id].w ** 2);
+    // 個体数が多いときは、遠い魚の尾を動かさない。
+    const midSq = speciesGroups.map((_, id) =>
+      count >= 30000 ? 0 : this.lodMidDistanceSq * this.speciesLook.value[id].w ** 2);
 
-  const highPosArray = highPosAttr.array;
-  const highQuatArray = highQuatAttr.array;
-  const highTailParamsArray = highTailParamsAttr.array;
-  const highTailPhaseArray = highTailPhaseAttr.array;
-  const lowPosArray = lowPosAttr.array;
-  const lowQuatArray = lowQuatAttr.array;
-  const lowTailParamsArray = lowTailParamsAttr.array;
-  const lowTailPhaseArray = lowTailPhaseAttr.array;
+    // 停止中は0。タブ復帰などの大きな飛びで尾が暴れないよう上限を置く。
+    const swimDt = Math.min(Math.max(this.swimTime - this.previousSwimTime, 0), 0.1);
+    this.previousSwimTime = this.swimTime;
+    const phaseStep = (swimDt * FULL_TURN) / BODY_LENGTHS_PER_BEAT;
+    const thrustBlend = 1 - Math.exp(-swimDt * 12);
+    const turnBlend = 1 - Math.exp(-swimDt * 10);
+    const maxTurn = 6 * swimDt; // 1フレームで曲げに使う向きの変化の上限 (rad)
+    const inverseDt = swimDt > 0 ? 1 / swimDt : 0;
 
-  let highTransformTouched = false;
-  let lowTransformTouched = false;
-  let highTailTouched = false;
-  let lowTailTouched = false;
-  let highTailPhaseTouched = false;
-  let lowTailPhaseTouched = false;
+    for (let i = 0; i < count; i++) {
+      const i3 = i * 3;
+      const i4 = i * 4;
+      const id = stableIds[i];
+      const species = speciesIds[i];
+      const group = speciesGroups[species];
+      if (!group) continue;
 
-  const camX = cameraPosition?.x ?? 0;
-  const camY = cameraPosition?.y ?? 0;
-  const camZ = cameraPosition?.z ?? 0;
+      const px = positions[i3];
+      const py = positions[i3 + 1];
+      const pz = positions[i3 + 2];
+      const dx = px - camX;
+      const dy = py - camY;
+      const dz = pz - camZ;
+      const distSq = dx * dx + dy * dy + dz * dz;
+      const isNear = distSq < nearSq[species] || (preserveLod && !(drawn[id] & FAR)); // 停止中は遠距離用へ落とさない
 
-  // 捕食者は末尾に詰めている想定（C++ 側の出力仕様に合わせる）
-  const predatorStartIndex = predatorCount > 0 ? Math.max(0, count - predatorCount) : count;
-
-  // 前フレームで観測した魚群範囲へ量子化原点を追従させる。
-  // 初回だけは従来どおり注視点（なければカメラ位置）を使う。
-  const previousBounds = this.positionQuantization.previousBounds;
-  const hasPreviousBounds = previousBounds.valid;
-  const originBaseX = hasPreviousBounds
-    ? (previousBounds.minX + previousBounds.maxX) * 0.5
-    : (originPosition?.x ?? camX);
-  const originBaseY = hasPreviousBounds
-    ? (previousBounds.minY + previousBounds.maxY) * 0.5
-    : (originPosition?.y ?? camY);
-  const originBaseZ = hasPreviousBounds
-    ? (previousBounds.minZ + previousBounds.maxZ) * 0.5
-    : (originPosition?.z ?? camZ);
-
-  // カメラ近傍を基準にして instancePos を量子化（GPU 側で origin/extent から復号）
-  // posRange は「初期配置レンジ」なので、移動や群れの広がりも考慮して少し余裕を持たせる。
-  const extentFromPosRange = Number.isFinite(posRange) && posRange > 0
-    ? posRange * 16
-    : 0;
-  const extentFromPreviousBounds = hasPreviousBounds
-    ? Math.max(
-        previousBounds.maxX - previousBounds.minX,
-        previousBounds.maxY - previousBounds.minY,
-        previousBounds.maxZ - previousBounds.minZ,
-      ) * 0.5 + Math.max(2, Number.isFinite(posRange) ? posRange * 2 : 0)
-    : 0;
-  const extent = Math.max(
-    this.positionQuantization.extent,
-    extentFromPosRange,
-    extentFromPreviousBounds,
-  );
-  const snap = this.positionQuantization.originSnap;
-  const originX = snap > 0 ? Math.floor(originBaseX / snap) * snap : originBaseX;
-  const originY = snap > 0 ? Math.floor(originBaseY / snap) * snap : originBaseY;
-  const originZ = snap > 0 ? Math.floor(originBaseZ / snap) * snap : originBaseZ;
-
-  // uniform は共有参照なので、ここを更新すれば全インスタンス材質に反映される
-  this.positionQuantUniforms.uInstanceOrigin.value.set(originX, originY, originZ);
-  this.positionQuantUniforms.uInstanceExtent.value = extent;
-
-  const invExtent = extent > 0 ? 1.0 / extent : 0.0;
-
-  if (this.scene && this.predatorModel) {
-    if (this.ensurePredatorMeshes(predatorCount)) {
-      this.predatorMeshCountCache = predatorCount;
-    }
-    for (const mesh of this.predatorMeshes) {
-      mesh.visible = false;
-    }
-  }
-
-  const prevVel = tailEnabled ? this.previousVelocities : null;
-  const tailSeeds = tailEnabled ? this.tailPhaseSeeds : null;
-  const largeFlockMode = count >= 30000;
-
-  // LOD を詰めて書き込むための write index
-  let highWrite = 0;
-  let lowWrite = 0;
-  let observedMinX = Infinity;
-  let observedMinY = Infinity;
-  let observedMinZ = Infinity;
-  let observedMaxX = -Infinity;
-  let observedMaxY = -Infinity;
-  let observedMaxZ = -Infinity;
-
-  // instanceIndex → boidIndex の対応表（色付け等で使用）
-  if (!this.highInstanceToBoid || this.highInstanceToBoid.length < count) {
-    this.highInstanceToBoid = new Uint32Array(count);
-    this.lowInstanceToBoid = new Uint32Array(count);
-  }
-
-  for (let i = 0; i < count; i++) {
-    const basePos = i * 3;
-    const baseQuat = i * 4;
-    const stableId = stableIds && i < stableIds.length ? stableIds[i] : i;
-    const stableBasePos = stableId * 3;
-
-    const px = positions[basePos];
-    const py = positions[basePos + 1];
-    const pz = positions[basePos + 2];
-
-    const qx = orientations[baseQuat];
-    const qy = orientations[baseQuat + 1];
-    const qz = orientations[baseQuat + 2];
-    const qw = orientations[baseQuat + 3];
-
-    // 捕食者は別メッシュで描画する
-    if (i >= predatorStartIndex) {
-      if (this.scene && this.predatorModel) {
-        const predatorLocalIndex = i - predatorStartIndex;
-        const predatorMesh = this.predatorMeshes[predatorLocalIndex];
-        if (predatorMesh) {
-          predatorMesh.visible = true;
-          predatorMesh.position.set(px, py, pz);
-          predatorMesh.quaternion.set(qx, qy, qz, qw);
-        }
+      let amplitude = 0;
+      let bend = 0;
+      let phase = 0;
+      const swims = swimEnabled && (isNear || distSq < midSq[species]);
+      if (swims) {
+        const m = id * MEMORY_STRIDE;
+        const vx = velocities[i3];
+        const vy = velocities[i3 + 1];
+        const vz = velocities[i3 + 2];
+        const motion = speciesMotion[species];
+        const speed = Math.sqrt(vx * vx + vy * vy + vz * vz);
+        // 前フレームからの水平の向きの変化。1フレーム分は小さいので角度を正接で近似する。
+        const wasSwimming = drawn[id] & SWIMMING;
+        const oldX = wasSwimming ? memory[m] : vx;
+        const oldY = wasSwimming ? memory[m + 1] : vy;
+        const oldZ = wasSwimming ? memory[m + 2] : vz;
+        const cross = oldZ * vx - oldX * vz;
+        const dot = oldX * vx + oldY * vy + oldZ * vz;
+        let angle = dot > 1e-10 ? cross / dot : cross > 0 ? maxTurn : cross < 0 ? -maxTurn : 0;
+        if (angle > maxTurn) angle = maxTurn;
+        else if (angle < -maxTurn) angle = -maxTurn;
+        // 描画fpsに依存しない角速度(rad/s)へ直し、体の曲げが震えないよう均す。
+        const turn = memory[m + 3] + (angle * inverseDt - memory[m + 3]) * turnBlend;
+        memory[m + 3] = turn;
+        const pace = speed * motion.bodyLengths; // 1秒に進む体長
+        // 曲がりながら泳いだ道筋の、体1つ分の角度。
+        bend = (TURN_FOLLOW * turn) / Math.max(pace, 0.5);
+        if (bend > motion.flexibility) bend = motion.flexibility;
+        else if (bend < -motion.flexibility) bend = -motion.flexibility;
+        // 尾が生む推力は、加速と水の抵抗に打ち勝つ分の合計。1で巡航を保つ強さ、0なら惰性。
+        // 推力は尾の振れ幅の2乗にほぼ比例するので、平方根で振れ幅へ戻す。
+        const acceleration = (speed - Math.sqrt(oldX * oldX + oldY * oldY + oldZ * oldZ)) * inverseDt;
+        let thrust = (acceleration / WATER_DRAG + speed) * motion.effort;
+        if (thrust < 0) thrust = 0;
+        else if (thrust > 4) thrust = 4;
+        thrust = memory[m + 5] + (thrust - memory[m + 5]) * thrustBlend;
+        memory[m + 5] = thrust;
+        const stroke = Math.sqrt(thrust);
+        amplitude = TAIL_AMPLITUDE * Math.min(stroke, 1.4);
+        // 速いほど速く尾を振る。位相を積算し、速度が変わっても尾の位置を飛ばさない。
+        phase = memory[m + 4] + phaseStep * (pace + 0.2) * Math.min(0.2 + stroke, 1);
+        if (phase >= FULL_TURN) phase %= FULL_TURN;
+        memory[m] = vx;
+        memory[m + 1] = vy;
+        memory[m + 2] = vz;
+        memory[m + 4] = phase;
       }
-      if (lodFlags) {
-        lodFlags[stableId] = 0;
-      }
-      continue;
+      drawn[id] = (isNear ? NEAR : FAR) | (swims ? SWIMMING : 0);
+
+      const lane = isNear ? group.near : group.far;
+      // モデルが届くまでと、設定変更から再初期化までの間は描かない。
+      if (!lane || lane.count >= lane.boids.length) continue;
+      lane.boids[lane.count] = i;
+      const { data } = lane;
+      const w = lane.count * INSTANCE_STRIDE;
+      lane.count += 1;
+      data[w] = px;
+      data[w + 1] = py;
+      data[w + 2] = pz;
+      data[w + 3] = phase;
+      data[w + 4] = orientations[i4];
+      data[w + 5] = orientations[i4 + 1];
+      data[w + 6] = orientations[i4 + 2];
+      data[w + 7] = orientations[i4 + 3];
+      data[w + 8] = amplitude;
+      data[w + 9] = bend;
+      data[w + 10] = species;
+      data[w + 11] = ((id * 0.618034) % 1) * 2 - 1;
     }
 
-    if (px < observedMinX) observedMinX = px;
-    if (py < observedMinY) observedMinY = py;
-    if (pz < observedMinZ) observedMinZ = pz;
-    if (px > observedMaxX) observedMaxX = px;
-    if (py > observedMaxY) observedMaxY = py;
-    if (pz > observedMaxZ) observedMaxZ = pz;
-
-    const dx = px - camX;
-    const dy = py - camY;
-    const dz = pz - camZ;
-    // 高負荷を避けるため距離で LOD を切り替える
-    const distSq = dx * dx + dy * dy + dz * dz;
-    // 停止中は、カメラ操作だけでHighからLowへ切り替わらないよう直前のLODを維持する。
-    // 未初期化(0)はHighとして扱い、停止したまま生成された個体もLowへ落とさない。
-    const previousLod = lodFlags?.[stableId] ?? 0;
-    const isNear = this.forceLowLod
-      ? false
-      : preserveLod
-        ? previousLod !== 2
-        : distSq < this.lodNearDistanceSq;
-    const isMid = !isNear && distSq < this.lodMidDistanceSq;
-    const animateTail = tailEnabled && (isNear || (!largeFlockMode && isMid));
-
-    // 尾びれアニメ用の簡易パラメータ
-    const vx = velocities ? velocities[basePos] : 0;
-    const vy = velocities ? velocities[basePos + 1] : 0;
-    const vz = velocities ? velocities[basePos + 2] : 0;
-
-    let tailSpeedValue = 0;
-    let tailTurnValue = 0;
-
-    if (animateTail) {
-      const speed = Math.hypot(vx, vy, vz);
-      if (speed > 1e-5) {
-      // 前フレームからの向きの差異を Y 軸回転量として近似
-        tailSpeedValue = speed;
-        if (prevVel) {
-          const prevVx = prevVel[stableBasePos];
-          const prevVy = prevVel[stableBasePos + 1];
-          const prevVz = prevVel[stableBasePos + 2];
-          const prevLenSq = prevVx * prevVx + prevVy * prevVy + prevVz * prevVz;
-          if (prevLenSq > 1e-10) {
-            const crossY = prevVz * vx - prevVx * vz;
-            const dot = prevVx * vx + prevVy * vy + prevVz * vz;
-            tailTurnValue = Math.atan2(crossY, dot);
-          }
-        }
-      }
-    }
-    const driveValue = animateTail ? 1 : 0;
-
-    if (isNear) {
-      // High 側に詰めて書く
-      const writeIndex = highWrite;
-      const outPos = writeIndex * 3;
-      const outQuat = writeIndex * 4;
-      const outTail = writeIndex * 3;
-
-      // 診断用Float32: origin/extentによる正規化は維持し、16bit丸めだけ除外する。
-      {
-        const lx = Math.max(-extent, Math.min(extent, px - originX));
-        const ly = Math.max(-extent, Math.min(extent, py - originY));
-        const lz = Math.max(-extent, Math.min(extent, pz - originZ));
-
-        const nx = Math.max(0, Math.min(1, lx * 0.5 * invExtent + 0.5));
-        const ny = Math.max(0, Math.min(1, ly * 0.5 * invExtent + 0.5));
-        const nz = Math.max(0, Math.min(1, lz * 0.5 * invExtent + 0.5));
-
-        highPosArray[outPos] = quantizePositions ? Math.round(nx * 65535) / 65535 : nx;
-        highPosArray[outPos + 1] = quantizePositions ? Math.round(ny * 65535) / 65535 : ny;
-        highPosArray[outPos + 2] = quantizePositions ? Math.round(nz * 65535) / 65535 : nz;
-      }
-      highQuatArray[outQuat] = qx;
-      highQuatArray[outQuat + 1] = qy;
-      highQuatArray[outQuat + 2] = qz;
-      highQuatArray[outQuat + 3] = qw;
-      highTailParamsArray[outTail] = tailSpeedValue;
-      highTailParamsArray[outTail + 1] = tailTurnValue;
-      highTailParamsArray[outTail + 2] = driveValue;
-      // フレームごとにパックし直しても同一個体の揺れ位相が変化しないよう、Boid 固有シードを保持する
-      // tailPhase 属性も Boid 固有シードで詰め直し、LOD 切り替え時の位相ジャンプを防ぐ
-      const seedValue = tailSeeds && stableId < tailSeeds.length ? tailSeeds[stableId] : 0;
-      highTailPhaseArray[writeIndex] = seedValue;
-
-      this.highInstanceToBoid[writeIndex] = i;
-      highWrite++;
-
-      highTransformTouched = true;
-      highTailTouched = true;
-      highTailPhaseTouched = true;
-    } else {
-      // Low 側に詰めて書く
-      const writeIndex = lowWrite;
-      const outPos = writeIndex * 3;
-      const outQuat = writeIndex * 4;
-      const outTail = writeIndex * 3;
-
-      // 診断用Float32: origin/extentによる正規化は維持し、16bit丸めだけ除外する。
-      {
-        const lx = Math.max(-extent, Math.min(extent, px - originX));
-        const ly = Math.max(-extent, Math.min(extent, py - originY));
-        const lz = Math.max(-extent, Math.min(extent, pz - originZ));
-
-        const nx = Math.max(0, Math.min(1, lx * 0.5 * invExtent + 0.5));
-        const ny = Math.max(0, Math.min(1, ly * 0.5 * invExtent + 0.5));
-        const nz = Math.max(0, Math.min(1, lz * 0.5 * invExtent + 0.5));
-
-        lowPosArray[outPos] = quantizePositions ? Math.round(nx * 65535) / 65535 : nx;
-        lowPosArray[outPos + 1] = quantizePositions ? Math.round(ny * 65535) / 65535 : ny;
-        lowPosArray[outPos + 2] = quantizePositions ? Math.round(nz * 65535) / 65535 : nz;
-      }
-      lowQuatArray[outQuat] = qx;
-      lowQuatArray[outQuat + 1] = qy;
-      lowQuatArray[outQuat + 2] = qz;
-      lowQuatArray[outQuat + 3] = qw;
-      lowTailParamsArray[outTail] = tailSpeedValue;
-      lowTailParamsArray[outTail + 1] = tailTurnValue;
-      lowTailParamsArray[outTail + 2] = driveValue;
-      const seedValue = tailSeeds && stableId < tailSeeds.length ? tailSeeds[stableId] : 0;
-      lowTailPhaseArray[writeIndex] = seedValue;
-
-      this.lowInstanceToBoid[writeIndex] = i;
-      lowWrite++;
-
-      lowTransformTouched = true;
-      lowTailTouched = true;
-      lowTailPhaseTouched = true;
-    }
-
-    if (lodFlags) {
-      lodFlags[stableId] = isNear ? 1 : 2;
-    }
-
-    if (prevVel) {
-      prevVel[stableBasePos] = vx;
-      prevVel[stableBasePos + 1] = vy;
-      prevVel[stableBasePos + 2] = vz;
-    }
+    for (const lane of lanes) this.endWrite(lane, currentIndex);
   }
 
-  const visibleCount = predatorCount > 0 ? Math.max(0, count - predatorCount) : count;
-
-  // ★ここが本丸：High/Low の描画インスタンス数を分ける
-  this.instancedMeshHigh.count = highWrite;
-  this.instancedMeshLow.count = lowWrite;
-
-  this.applyBufferSet(this.instancedMeshHigh, this.bufferSetHigh, currentIndex);
-  this.applyBufferSet(this.instancedMeshLow, this.bufferSetLow, currentIndex);
-
-  highPosAttr.needsUpdate = highTransformTouched;
-  highQuatAttr.needsUpdate = highTransformTouched;
-  lowPosAttr.needsUpdate = lowTransformTouched;
-  lowQuatAttr.needsUpdate = lowTransformTouched;
-  highTailParamsAttr.needsUpdate = highTailTouched;
-  lowTailParamsAttr.needsUpdate = lowTailTouched;
-  highTailPhaseAttr.needsUpdate = highTailPhaseTouched;
-  lowTailPhaseAttr.needsUpdate = lowTailPhaseTouched;
-
-  this.bufferCursor = nextIndex;
-
-  previousBounds.valid = Number.isFinite(observedMinX);
-  if (previousBounds.valid) {
-    previousBounds.minX = observedMinX;
-    previousBounds.minY = observedMinY;
-    previousBounds.minZ = observedMinZ;
-    previousBounds.maxX = observedMaxX;
-    previousBounds.maxY = observedMaxY;
-    previousBounds.maxZ = observedMaxZ;
+  beginWrite(lane, index) {
+    lane.count = 0;
+    lane.data = lane.buffers[index].array;
   }
 
-  return {
-    visibleCount,
-    lodFlags,
-    highCount: highWrite,
-    lowCount: lowWrite,
-    highInstanceToBoid: this.highInstanceToBoid,
-    lowInstanceToBoid: this.lowInstanceToBoid,
-  };
-}
+  endWrite({ mesh, buffers, count }, index) {
+    mesh.count = count;
+    mesh.visible = count > 0;
+    if (count === 0) return;
+    const buffer = buffers[index];
+    this.applyBuffer(mesh, buffer);
+    buffer.clearUpdateRanges();
+    buffer.addUpdateRange(0, count * INSTANCE_STRIDE);
+    buffer.needsUpdate = true;
+  }
 
   forEachInstancingMaterial(callback) {
     for (const material of this.instancingMaterials) {
@@ -510,52 +352,26 @@ update({
     }
   }
 
-  getMeshes() {
-    return {
-      high: this.instancedMeshHigh,
-      low: this.instancedMeshLow,
-    };
+  /** 尾の動きに使う時刻（秒）。シミュレーションの停止中は進めない。 */
+  setSwimTime(time) {
+    this.swimTime = time;
   }
 
-  getPredatorMeshes() {
-    return this.predatorMeshes;
-  }
-
-  setTailUniformTime(time) {
-    if (!this.tailAnimation?.uniforms) return;
-    if (this.tailAnimation.uniforms.uTailTime) {
-      this.tailAnimation.uniforms.uTailTime.value = time;
-    }
+  setSwimEnabled(enabled) {
+    this.swimEnabled = enabled;
   }
 
   /**
-   * 元マテリアルへ尾びれアニメ用 uniform と頂点シェーダ拡張を差し込みます。
+   * 元マテリアルへ、個体ごとの位置と泳ぐ動きを加えます。
    */
   patchMaterial(material) {
     if (!material || material.userData?.instancingPatched) return;
-    const uniforms = this.tailAnimation?.uniforms;
-    if (!uniforms) {
-      console.warn('BoidInstancing.patchMaterial: tailAnimation.uniforms が未設定です');
-    }
-
     material.onBeforeCompile = (shader) => {
-      if (uniforms) {
-        // 元シェーダーへ尾びれアニメ用の uniform を全て注入
-        Object.entries(uniforms).forEach(([key, uniform]) => {
-          shader.uniforms[key] = uniform;
-        });
-      }
-
-      // instancePos の復号に必要な uniform（共有参照）
-      shader.uniforms.uInstanceOrigin = this.positionQuantUniforms.uInstanceOrigin;
-      shader.uniforms.uInstanceExtent = this.positionQuantUniforms.uInstanceExtent;
+      shader.uniforms.uSpeciesLook = this.speciesLook;
+      shader.uniforms.uSpeciesSwim = this.speciesSwim;
 
       shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `#include <common>\nattribute vec3 instancePos;\nattribute vec4 instanceQuat;\nattribute float aBodyCoord;\nattribute float instanceTailPhase;\nattribute vec3 instanceTailParams;\nuniform vec3 uInstanceOrigin;\nuniform float uInstanceExtent;\nuniform float uTailTime;\nuniform float uTailAmplitude;\nuniform float uTailFrequency;\nuniform float uTailPhaseStride;\nuniform float uTailTurnStrength;\nuniform float uTailSpeedScale;\nuniform vec3 uTailRight;\nuniform vec3 uTailForward;\nuniform vec3 uTailUp;\nuniform float uTailEnable;\nuniform sampler2D uSinLut;\nuniform float uLutSize;\nvec3 quatTransform(vec3 v, vec4 q) {\n  vec3 t = 2.0 * cross(q.xyz, v);\n  return v + q.w * t + cross(q.xyz, t);\n}\nvec3 decodeInstancePos(vec3 packed01) {\n  // Uint16 normalized (0..1) を [-extent, extent] のローカル座標へ復号
-  vec3 local = (packed01 * 2.0 - 1.0) * uInstanceExtent;\n  return uInstanceOrigin + local;\n}\nvec2 sampleSinCos(float angle) {\n  float u = fract(angle * 0.15915494309189535);\n  u = u * (uLutSize - 1.0) + 0.5;\n  vec4 lutSample = texture(uSinLut, vec2(u / uLutSize, 0.5));\n  return lutSample.rg * 2.0 - 1.0;\n}`
-        )
+        .replace('#include <common>', `#include <common>${SPINE_SHADER}`)
         .replace(
           '#include <instancing_vertex>',
           `#ifdef USE_INSTANCING
@@ -566,16 +382,48 @@ update({
         )
         .replace(
           '#include <begin_vertex>',
-          `#include <begin_vertex>\nvec3 tailParams = instanceTailParams;\nif (uTailEnable > 0.5) {\n  float driveRaw = tailParams.z;\n  if (driveRaw > 0.01) {\n    float drive = clamp(driveRaw, 0.0, 1.0);\n    vec3 originalPos = transformed;\n    vec3 right = normalize(uTailRight);\n    vec3 forward = normalize(uTailForward);\n    vec3 up = normalize(uTailUp);\n\n    float localX = dot(originalPos, right);\n    float localY = dot(originalPos, forward);\n    float localZ = dot(originalPos, up);\n\n    float bodyCoord = clamp(aBodyCoord, 0.0, 1.0);\n    float tailWeight = smoothstep(0.0, 0.35, bodyCoord);\n    float speedFactor = clamp(tailParams.x * uTailSpeedScale, 0.0, 2.0);\n\n    float phase = instanceTailPhase + uTailTime * uTailFrequency;\n    float wavePhase = phase + bodyCoord * uTailPhaseStride;\n    vec2 waveSC = sampleSinCos(wavePhase);\n    float wag = waveSC.x * uTailAmplitude * drive;\n    float turnOffset = tailParams.y * uTailTurnStrength * drive;\n    float motion = wag * (0.4 + 0.6 * speedFactor) + turnOffset;\n\n    float tipDamping = 1.0 - smoothstep(0.7, 1.0, bodyCoord) * 0.3;\n    float bendStrength = mix(0.02, 1.0, tailWeight) * tipDamping;\n\n    float bendAngle = motion * bendStrength;\n    vec2 bendSC = sampleSinCos(bendAngle);\n    float s = bendSC.x;\n    float c = bendSC.y;\n    float rotX = localX * c - localY * s;\n    float rotY = localX * s + localY * c;\n\n    float sway = motion * 0.4 * tipDamping;\n    rotX += sway * (0.05 + 0.95 * bodyCoord);\n\n    vec3 rotated = right * rotX + forward * rotY + up * localZ;\n    transformed = rotated;\n  }\n}\ntransformed = quatTransform(transformed, instanceQuat) + decodeInstancePos(instancePos);`
+          `#include <begin_vertex>
+vec4 spine = spineAt(transformed.z);
+transformed = vec3(spine.x + transformed.x * spine.z, transformed.y, spine.y + transformed.x * spine.w);
+transformed *= uSpeciesLook[int(instanceSwim.z + 0.5)].w * (1.0 + 0.1 * instanceSwim.w);
+transformed = quatTransform(transformed, instanceQuat) + instancePos.xyz;`
         )
         .replace(
           '#include <beginnormal_vertex>',
-          '#include <beginnormal_vertex>\nobjectNormal = quatTransform(objectNormal, instanceQuat);'
-        )
-        .replace(
-          '#include <project_vertex>',
-          `#include <project_vertex>\n#ifdef DEPTH_PACKING\nvec3 tailParams = instanceTailParams;\nif (uTailEnable > 0.5) {\n  float driveRaw = tailParams.z;\n  if (driveRaw > 0.01) {\n    float drive = clamp(driveRaw, 0.0, 1.0);\n    vec3 viewPos = mvPosition.xyz;\n    mat3 normalMatrix3 = mat3(normalMatrix);\n    vec3 right = normalize(normalMatrix3 * uTailRight);\n    vec3 forward = normalize(normalMatrix3 * uTailForward);\n    vec3 up = normalize(normalMatrix3 * uTailUp);\n\n    float localX = dot(viewPos, right);\n    float localY = dot(viewPos, forward);\n    float localZ = dot(viewPos, up);\n\n    float bodyCoord = clamp(aBodyCoord, 0.0, 1.0);\n    float tailWeight = smoothstep(0.0, 0.35, bodyCoord);\n    float speedFactor = clamp(tailParams.x * uTailSpeedScale, 0.0, 2.0);\n\n    float phase = instanceTailPhase + uTailTime * uTailFrequency;\n    float wavePhase = phase + bodyCoord * uTailPhaseStride;\n    vec2 waveSC = sampleSinCos(wavePhase);\n    float wag = waveSC.x * uTailAmplitude * drive;\n    float turnOffset = tailParams.y * uTailTurnStrength * drive;\n    float motion = wag * (0.4 + 0.6 * speedFactor) + turnOffset;\n\n    float tipDamping = 1.0 - smoothstep(0.7, 1.0, bodyCoord) * 0.3;\n    float bendStrength = mix(0.02, 1.0, tailWeight) * tipDamping;\n\n    float bendAngle = motion * bendStrength;\n    vec2 bendSC = sampleSinCos(bendAngle);\n    float s = bendSC.x;\n    float c = bendSC.y;\n    float rotX = localX * c - localY * s;\n    float rotY = localX * s + localY * c;\n\n    float sway = motion * 0.4 * tipDamping;\n    rotX += sway * (0.05 + 0.95 * bodyCoord);\n\n    vec3 rotated = right * rotX + forward * rotY + up * localZ;\n    mvPosition.xyz = rotated;\n    gl_Position = projectionMatrix * mvPosition;\n  }\n}\n#endif`
+          // 長さ0の法線は、ひれの印。1枚の板なので向きによらず上からの光で照らす。
+          `#include <beginnormal_vertex>
+float finSurface = step(dot(normal, normal), 0.01);
+vec2 bodyRight = spineAt(position.z).zw;
+objectNormal = vec3(objectNormal.x * bodyRight.x - objectNormal.z * bodyRight.y, objectNormal.y, objectNormal.x * bodyRight.y + objectNormal.z * bodyRight.x);
+objectNormal = mix(quatTransform(objectNormal, instanceQuat), vec3(0.0, 1.0, 0.0), finSurface);`
         );
+
+      if (material.isMeshStandardMaterial) {
+        // イワシの模様は真横から貼った写真なので、真下を向く腹では縞に伸びる。そこだけ銀色へ寄せる。
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying float vBellyFacing;\nvarying vec3 vSpeciesTint;')
+          .replace(
+            '#include <begin_vertex>',
+            '#include <begin_vertex>\nvBellyFacing = -normal.y;\nvSpeciesTint = uSpeciesLook[int(instanceSwim.z + 0.5)].rgb * mix(1.0, 0.3, finSurface) * (1.0 + 0.12 * sin(instanceSwim.w * 37.0));'
+          );
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying float vBellyFacing;\nvarying vec3 vSpeciesTint;')
+          // ひれは裏から見ても同じ明るさにする。
+          .replace('#include <normal_fragment_begin>', TWO_SIDED_NORMAL)
+          .replace(
+            '#include <map_fragment>',
+            `#include <map_fragment>
+#ifdef SIDE_PHOTO
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.52, 0.55, 0.58), 0.6 * smoothstep(0.6, 0.95, vBellyFacing));
+#endif
+diffuseColor.rgb *= vSpeciesTint;`
+          );
+      }
+
+      if (material.isMeshStandardMaterial && this.sunVariation) {
+        applyUnderwaterSunVariationToShader(shader, this.sunVariation);
+        applyUnderwaterMediumToShader(shader, this.mediumUniforms);
+      }
 
       material.userData = {
         ...(material.userData || {}),
@@ -610,246 +458,36 @@ update({
     return distanceMaterial;
   }
 
-  configureInstancedMesh(mesh, material) {
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
-    mesh.customDepthMaterial = this.createDepthMaterial(material);
-    mesh.customDistanceMaterial = this.createDistanceMaterial(material);
-
-    const white = new THREE.Color(1, 1, 1);
-    for (let i = 0; i < mesh.count; i++) {
-      mesh.setColorAt(i, white);
-    }
-    if (mesh.instanceColor) {
-      mesh.instanceColor.needsUpdate = true;
-    }
+  applyBuffer(mesh, buffer) {
+    ['instancePos', 'instanceQuat', 'instanceSwim'].forEach((name, index) => {
+      mesh.geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(buffer, 4, index * 4));
+    });
   }
 
-  createAttributeSet(count, itemSize, ArrayType = Float32Array) {
-    const length = count * itemSize;
-    const attributes = [];
-    for (let i = 0; i < this.tripleBufferSize; i++) {
-      const attr = new THREE.InstancedBufferAttribute(new ArrayType(length), itemSize);
-      attr.setUsage(this.streamUsage);
-      attributes.push(attr);
-    }
-    return attributes;
-  }
-
-  createNormalizedAttributeSet(count, itemSize, ArrayType) {
-    const length = count * itemSize;
-    const attributes = [];
-    for (let i = 0; i < this.tripleBufferSize; i++) {
-      const attr = new THREE.InstancedBufferAttribute(new ArrayType(length), itemSize, true);
-      attr.setUsage(this.streamUsage);
-      attributes.push(attr);
-    }
-    return attributes;
-  }
-
-  createBufferSet(count) {
-    return {
-      // 診断用にFloat32の0..1値を送り、動的extent上の16bit量子化だけ除外する。
-      pos: this.createAttributeSet(count, 3),
-      quat: this.createAttributeSet(count, 4),
-      tailPhase: this.createAttributeSet(count, 1),
-      tailParams: this.createAttributeSet(count, 3),
-    };
-  }
-
-  resetBufferSetToHidden(bufferSet) {
-    // 初期状態では全インスタンスを画面外へ退避させておく
-    for (const attr of bufferSet.pos) {
-      const array = attr.array;
-      // 描画しない（mesh.count=0）前提でゼロクリア
-      array.fill(0);
-    }
-    for (const attr of bufferSet.quat) {
-      const array = attr.array;
-      for (let i = 0; i < array.length; i += 4) {
-        array[i] = this.identityQuaternion[0];
-        array[i + 1] = this.identityQuaternion[1];
-        array[i + 2] = this.identityQuaternion[2];
-        array[i + 3] = this.identityQuaternion[3];
+  memoryFor(count) {
+    if (this.memory?.length !== count * MEMORY_STRIDE) {
+      this.memory = new Float32Array(count * MEMORY_STRIDE);
+      this.drawn = new Uint8Array(count);
+      for (let i = 4; i < this.memory.length; i += MEMORY_STRIDE) {
+        this.memory[i] = Math.random() * FULL_TURN;
       }
     }
-    for (const attr of bufferSet.tailPhase) {
-      attr.array.fill(0);
-    }
-    for (const attr of bufferSet.tailParams) {
-      attr.array.fill(0);
-    }
+    return this;
   }
 
-  applyBufferSet(mesh, bufferSet, index) {
-    mesh.geometry.setAttribute('instancePos', bufferSet.pos[index]);
-    mesh.geometry.setAttribute('instanceQuat', bufferSet.quat[index]);
-    mesh.geometry.setAttribute('instanceTailPhase', bufferSet.tailPhase[index]);
-    mesh.geometry.setAttribute('instanceTailParams', bufferSet.tailParams[index]);
-  }
-
-  createTailPhaseArray(count) {
-    const array = new Float32Array(count);
-    for (let i = 0; i < count; i++) {
-      array[i] = Math.random() * Math.PI * 2;
+  dispose() {
+    for (const { mesh } of this.getLanes()) {
+      this.scene?.remove(mesh);
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+      mesh.customDepthMaterial.dispose();
+      mesh.customDistanceMaterial.dispose();
+      mesh.dispose();
     }
-    return array;
-  }
-
-  applyTailPhaseSeeds(bufferSet, seeds) {
-    if (!bufferSet?.tailPhase) return;
-    for (const attr of bufferSet.tailPhase) {
-      attr.array.set(seeds);
-      attr.needsUpdate = true;
-    }
-  }
-
-  ensureTailRuntimeBuffers(count) {
-    const targetLength = count * 3;
-    if (!this.previousVelocities || this.previousVelocities.length !== targetLength) {
-      this.previousVelocities = new Float32Array(targetLength);
-    }
-  }
-
-  ensureLodFlagBuffer(count) {
-    if (count <= 0) {
-      this.previousLodFlags = null;
-      return null;
-    }
-    if (!this.previousLodFlags || this.previousLodFlags.length !== count) {
-      this.previousLodFlags = new Uint8Array(count);
-    }
-    return this.previousLodFlags;
-  }
-
-  ensureTailSeedCapacity(count) {
-    if (count <= 0) {
-      return;
-    }
-    const currentLength = this.tailPhaseSeeds ? this.tailPhaseSeeds.length : 0;
-    if (!this.tailPhaseSeeds || currentLength < count) {
-      const next = new Float32Array(count);
-      if (this.tailPhaseSeeds && currentLength > 0) {
-        next.set(this.tailPhaseSeeds.subarray(0, currentLength));
-      }
-      for (let i = currentLength; i < count; i++) {
-        next[i] = Math.random() * Math.PI * 2;
-      }
-      this.tailPhaseSeeds = next;
-    }
-  }
-
-  ensureBodyCoordAttribute(geometry) {
-    if (geometry.getAttribute('aBodyCoord')) return;
-    const position = geometry.getAttribute('position');
-    if (!position) return;
-
-    const count = position.count;
-    const array = position.array;
-    let minX = Infinity;
-    let minY = Infinity;
-    let minZ = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    let maxZ = -Infinity;
-
-    for (let i = 0; i < count; i++) {
-      const ix = i * 3;
-      const x = array[ix];
-      const y = array[ix + 1];
-      const z = array[ix + 2];
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-      if (z < minZ) minZ = z;
-      if (z > maxZ) maxZ = z;
-    }
-
-    const rangeX = maxX - minX;
-    const rangeY = maxY - minY;
-    const rangeZ = maxZ - minZ;
-
-    let axis = 'z';
-    let min = minZ;
-    let range = rangeZ;
-    if (rangeX > rangeY && rangeX > rangeZ) {
-      axis = 'x';
-      min = minX;
-      range = rangeX;
-    } else if (rangeY > rangeZ) {
-      axis = 'y';
-      min = minY;
-      range = rangeY;
-    }
-
-    const bodyCoord = new Float32Array(count);
-    const denom = range > 0 ? range : 1;
-    for (let i = 0; i < count; i++) {
-      const ix = i * 3;
-      const value = axis === 'x' ? array[ix] : axis === 'y' ? array[ix + 1] : array[ix + 2];
-      bodyCoord[i] = (value - min) / denom;
-    }
-
-    // 魚体長に沿った 0-1 の指標を埋め込むことで尾びれアニメの重み付けを制御
-    geometry.setAttribute('aBodyCoord', new THREE.BufferAttribute(bodyCoord, 1));
-  }
-
-  ensurePredatorMeshes(count) {
-    if (!this.scene || !this.predatorModel) return false;
-
-    const target = Math.max(0, count);
-    while (this.predatorMeshes.length > target) {
-      const mesh = this.predatorMeshes.pop();
-      if (mesh) {
-        this.scene.remove(mesh);
-      }
-    }
-
-    while (this.predatorMeshes.length < target) {
-      const clone = this.predatorModel.clone(true);
-      clone.traverse((child) => {
-        if (child.isMesh) {
-          child.castShadow = true;
-          child.receiveShadow = true;
-        }
-      });
-      clone.visible = false;
-      this.scene.add(clone);
-      this.predatorMeshes.push(clone);
-    }
-    return this.predatorMeshes.length === target;
-  }
-
-  dispose(scene = this.scene) {
-    if (this.instancedMeshHigh) {
-      scene?.remove(this.instancedMeshHigh);
-      this.instancedMeshHigh.geometry?.dispose?.();
-      this.instancedMeshHigh.material?.dispose?.();
-      this.instancedMeshHigh = null;
-    }
-    if (this.instancedMeshLow) {
-      scene?.remove(this.instancedMeshLow);
-      this.instancedMeshLow.geometry?.dispose?.();
-      this.instancedMeshLow.material?.dispose?.();
-      this.instancedMeshLow = null;
-    }
-    if (scene) {
-      for (const mesh of this.predatorMeshes) {
-        scene.remove(mesh);
-      }
-    }
+    for (const group of this.groups.values()) group.near = group.far = null;
     this.instancingMaterials.clear();
-    this.bufferSetHigh = null;
-    this.bufferSetLow = null;
-    this.tailPhaseSeeds = null;
     this.bufferCursor = 0;
-    this.previousVelocities = null;
-    this.previousLodFlags = null;
-    this.predatorMeshes = [];
-    this.predatorMeshCountCache = -1;
-    this.scene = scene ?? null;
-    this.count = 0;
+    this.memory = this.drawn = null;
+    this.scene = null;
   }
 }

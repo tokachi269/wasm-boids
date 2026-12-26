@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <atomic>
 #include <random>
+#include <span>
 #include "boid_unit.h"
 #include "boid.h"
 #include "species_params.h"
@@ -37,6 +38,7 @@ public:
     };
     static constexpr int kPhaseCount = static_cast<int>(Phase::Count);
     static constexpr int kParallelPhaseCount = 2;
+    static constexpr int kLocalityKindCount = 3;
     static constexpr int kBehaviorInspectorFloatCount = 27;
 
     struct PhaseTimings {
@@ -54,9 +56,9 @@ public:
     };
 
     struct LocalityStats {
-        uint64_t buckets[2][6]{};
-        uint64_t distanceSum[2]{};
-        uint64_t samples[2]{};
+        uint64_t buckets[kLocalityKindCount][6]{};
+        uint64_t distanceSum[kLocalityKindCount]{};
+        uint64_t samples[kLocalityKindCount]{};
     };
 
     static BoidSimulation& instance();
@@ -109,6 +111,9 @@ public:
     // ---- 参照専用の軽量アクセサ（外部からの直アクセスを減らす） ----
     BoidUnit *getRoot() const { return root; }
     int getFrameCount() const { return frameCount; }
+    uint64_t getInteractionUpdateCount() const {
+        return interactionUpdateCount_;
+    }
     float getSimulationTimeSeconds() const { return simulationTimeSeconds_; }
     int getMaxBoidsPerUnit() const { return maxBoidsPerUnit; }
     void setMaxBoidsPerUnit(int value) { maxBoidsPerUnit = value; }
@@ -158,7 +163,7 @@ public:
         return localitySamplingEnabled_.load(std::memory_order_relaxed);
     }
     LocalityStats getLocalityStats() const;
-    void recordNeighborIndexDistance(bool external, int selfIndex,
+    void recordNeighborIndexDistance(int kind, int selfIndex,
                                      int neighborIndex);
 #ifdef BOIDS_INTERACTION_DIAGNOSTICS
     InteractionDiagnostics getInteractionDiagnostics() const;
@@ -310,9 +315,9 @@ private:
     ParallelTimings parallelTimings_{};
     bool parallelTimingEnabled_ = false;
     std::atomic<bool> localitySamplingEnabled_{false};
-    std::atomic<uint64_t> localityBuckets_[2][6]{};
-    std::atomic<uint64_t> localityDistanceSum_[2]{};
-    std::atomic<uint64_t> localitySamples_[2]{};
+    std::atomic<uint64_t> localityBuckets_[kLocalityKindCount][6]{};
+    std::atomic<uint64_t> localityDistanceSum_[kLocalityKindCount]{};
+    std::atomic<uint64_t> localitySamples_[kLocalityKindCount]{};
     int behaviorInspectorIndex_ = -1;
     std::array<float, kBehaviorInspectorFloatCount> behaviorInspectorBuffer_{};
     std::vector<float> unitSimpleDensities;
@@ -346,10 +351,22 @@ private:
 
     // 群れ状態の追従と寿命は simulation time で管理する。
     // tree 等の保守処理頻度は負荷に追従できるよう render frame 基準のままにする。
-    float simulationTimeSeconds_ = 0.0f;
+    void spreadStartle();
+    // 広がっている最中の驚き。front が reach に届いたら終わる。
+    struct Startle {
+      int speciesId = 0;
+      glm::vec3 origin{0.0f};
+      glm::vec3 threat{0.0f};
+      float front = 0.0f;
+      float reach = 0.0f;
+    };
+    Startle startle_;
+  std::mt19937 startleRandom_{1u}; // NOSONAR 再現性のための固定seed。秘密には使わない
+  float nextStartleSeconds_ = 0.0f;
+  float simulationTimeSeconds_ = 0.0f;
     float clusterUpdateDtAccumulator_ = 0.0f;
-    float interactionDtAccumulator_ = 0.0f;
     int interactionFrameCounter_ = 0;
+    uint64_t interactionUpdateCount_ = 0;
     // render フレームと独立した固定ステップ更新用の dt 蓄積。
     float simulationDtAccumulator_ = 0.0f;
 
@@ -362,7 +379,8 @@ private:
     bool reorderStorageByLeafOrder();
     bool validateReorderedState(const SoABuffers &before) const;
     void remapTreeIndices(BoidUnit *node, const std::vector<int> &oldToNew);
-    void buildRecursive(BoidUnit *node, const std::vector<int> &indices);
+    void buildRecursive(BoidUnit *node, std::span<int> indices,
+                        std::vector<int> &scratch);
     void trySplitRecursive(BoidUnit *node);
     void collectLeaves(const BoidUnit *node, std::vector<BoidUnit *> &leaves) const;
 

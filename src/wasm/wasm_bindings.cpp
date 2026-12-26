@@ -40,16 +40,13 @@ SimulationTuningParams getSimulationTuningParams() {
 void setSimulationTuningParams(const SimulationTuningParams &params) {
     gSimulationTuning = params;
     gSimulationTuning.maxEscapeWeight = std::clamp(gSimulationTuning.maxEscapeWeight, 0.0f, 1.0f);
-    gSimulationTuning.schoolPullCoefficient = std::max(gSimulationTuning.schoolPullCoefficient, 0.0f);
-    gSimulationTuning.schoolPullStartDistance =
-      std::max(gSimulationTuning.schoolPullStartDistance, 0.0f);
-    gSimulationTuning.schoolPullFullDistance = std::max(
-      gSimulationTuning.schoolPullFullDistance,
-      gSimulationTuning.schoolPullStartDistance + 1e-3f);
-    gSimulationTuning.schoolPullDenseScale =
-      std::clamp(gSimulationTuning.schoolPullDenseScale, 0.0f, 1.0f);
+    gSimulationTuning.schoolSightRange = std::max(gSimulationTuning.schoolSightRange, 0.0f);
     gSimulationTuning.interactionStepFrames =
       std::clamp(gSimulationTuning.interactionStepFrames, 1, 4);
+
+    gSimulationTuning.alarmRelay = std::clamp(gSimulationTuning.alarmRelay, 0.0f, 0.95f);
+    gSimulationTuning.startleInterval = std::max(gSimulationTuning.startleInterval, 0.0f);
+    gSimulationTuning.escapeSpeedScale = std::max(gSimulationTuning.escapeSpeedScale, 1.0f);
 
     // ソフト境界は「無効化しやすさ」と「破綻防止」を優先してクランプ。
     gSimulationTuning.softBoundaryRadius = std::max(gSimulationTuning.softBoundaryRadius, 0.0f);
@@ -119,25 +116,27 @@ value_object<SpeciesParams>("SpeciesParams")
     .field("maxNeighbors", &SpeciesParams::maxNeighbors)
     .field("lambda", &SpeciesParams::lambda)
     .field("tau", &SpeciesParams::tau)
-    .field("horizontalTorque", &SpeciesParams::horizontalTorque)
     .field("torqueStrength", &SpeciesParams::torqueStrength)
+    .field("horizontalTorque", &SpeciesParams::horizontalTorque)
     .field("bodyHeadLength", &SpeciesParams::bodyHeadLength)
     .field("bodyTailLength", &SpeciesParams::bodyTailLength)
     .field("bodyRadius", &SpeciesParams::bodyRadius)
     .field("predatorAlertRadius", &SpeciesParams::predatorAlertRadius)
-    .field("isPredator", &SpeciesParams::isPredator)
-    .field("densityReturnStrength", &SpeciesParams::densityReturnStrength)
-    .field("schoolPullEnabled", &SpeciesParams::schoolPullEnabled);
+    .field("schoolCohesion", &SpeciesParams::schoolCohesion)
+    .field("schoolSize", &SpeciesParams::schoolSize)
+    .field("wander", &SpeciesParams::wander)
+    .field("glide", &SpeciesParams::glide)
+    .field("isPredator", &SpeciesParams::isPredator);
 
 value_object<SimulationTuningParams>("SimulationTuningParams")
     .field("threatDecay", &SimulationTuningParams::threatDecay)
     .field("maxEscapeWeight", &SimulationTuningParams::maxEscapeWeight)
     .field("baseEscapeStrength", &SimulationTuningParams::baseEscapeStrength)
-    .field("schoolPullCoefficient", &SimulationTuningParams::schoolPullCoefficient)
-    .field("schoolPullStartDistance", &SimulationTuningParams::schoolPullStartDistance)
-    .field("schoolPullFullDistance", &SimulationTuningParams::schoolPullFullDistance)
-    .field("schoolPullDenseScale", &SimulationTuningParams::schoolPullDenseScale)
+    .field("schoolSightRange", &SimulationTuningParams::schoolSightRange)
     .field("interactionStepFrames", &SimulationTuningParams::interactionStepFrames)
+    .field("alarmRelay", &SimulationTuningParams::alarmRelay)
+    .field("startleInterval", &SimulationTuningParams::startleInterval)
+    .field("escapeSpeedScale", &SimulationTuningParams::escapeSpeedScale)
     .field("softBoundaryRadius", &SimulationTuningParams::softBoundaryRadius)
     .field("softBoundaryStart", &SimulationTuningParams::softBoundaryStart)
     .field("softBoundarySteer", &SimulationTuningParams::softBoundarySteer);

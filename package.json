@@ -9,6 +9,7 @@
         "build-native:diagnostics": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-native.ps1 -InteractionDiagnostics",
         "test-native": "ctest --test-dir build-native --output-on-failure",
         "benchmark": "npm run build-native && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-native-benchmark.ps1",
+        "evaluate": "node scripts/evaluate-behavior.mjs",
         "benchmark:build": "npm run build-wasm:prod && npm run vue:build",
         "benchmark:serve": "node scripts/serve-benchmark.mjs",
         "benchmark:simd": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/analyze-wasm-simd.ps1",
@@ -23,7 +24,7 @@
     },
     "dependencies": {
         "three": "^0.176.0",
-        "vue": "^3.3.0"
+        "vue": "^3.5.13"
     },
     "devDependencies": {
         "@vue/cli-plugin-router": "^5.0.9",
@@ -33,6 +34,7 @@
         "cross-env": "^7.0.3",
         "crypto-browserify": "^3.12.1",
         "gh-pages": "^6.3.0",
+        "meshoptimizer": "^1.3.0",
         "nodemon": "^3.1.10",
         "npm-run-all": "^4.1.5",
         "path-browserify": "^1.0.1",

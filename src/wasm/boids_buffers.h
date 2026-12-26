@@ -29,6 +29,7 @@ struct SoABuffers {
   std::vector<glm::vec3, A16<glm::vec3>> velocities;
   std::vector<glm::vec3, A16<glm::vec3>> velocitiesWrite;
   std::vector<glm::vec3, A16<glm::vec3>> accelerations;
+  std::vector<glm::vec3, A16<glm::vec3>> angularVelocities; // 旋回の軸と速さ (rad/sim sec)
   std::vector<glm::quat, A16<glm::quat>> orientations;
   std::vector<glm::quat, A16<glm::quat>> orientationsWrite;
   std::vector<glm::vec3, A16<glm::vec3>> predatorInfluences;
@@ -49,6 +50,7 @@ struct SoABuffers {
   std::vector<glm::vec3, A16<glm::vec3>> predatorApproachDirs;
   std::vector<glm::vec3, A16<glm::vec3>> predatorDisengageDirs;
 
+  std::vector<float> relayedThreats; // 近傍から伝わり、次の運動更新で消費する脅威（0-1）
   std::vector<float> predatorThreats; // 捕食圧の蓄積値（0-1）
 
   // 魚ごとの可変上限を offsets で表し、有効な近傍だけを各区間の先頭へ詰める。
@@ -63,6 +65,7 @@ struct SoABuffers {
     velocities.reserve(n);
     velocitiesWrite.reserve(n);
     accelerations.reserve(n);
+    angularVelocities.reserve(n);
     ids.reserve(n);
     stresses.reserve(n);
     speciesIds.reserve(n);
@@ -78,6 +81,7 @@ struct SoABuffers {
     obstacleAvoidanceTangents.reserve(n);
     obstacleAvoidanceIds.reserve(n);
     predatorThreats.reserve(n);
+    relayedThreats.reserve(n);
     neighborOffsets.reserve(n + 1);
     neighborCounts.reserve(n);
   }
@@ -91,6 +95,7 @@ struct SoABuffers {
     orientations.resize(n, glm::quat(1, 0, 0, 0));
     orientationsWrite.resize(n, glm::quat(1, 0, 0, 0));
     accelerations.resize(n);
+    angularVelocities.assign(n, glm::vec3(0.0f));
     ids.resize(n);
     stresses.resize(n);
     speciesIds.resize(n);
@@ -104,6 +109,7 @@ struct SoABuffers {
     obstacleAvoidanceTangents.resize(n, glm::vec3(0.0f));
     obstacleAvoidanceIds.resize(n, -1);
     predatorThreats.resize(n, 0.0f);
+    relayedThreats.assign(n, 0.0f);
     neighborOffsets.assign(n + 1, 0);
     neighborCounts.assign(n, 0);
     neighborEntries.clear();

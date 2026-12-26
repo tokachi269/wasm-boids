@@ -9,7 +9,7 @@ const mime = {
   '.html': 'text/html',
   '.js': 'text/javascript',
   '.json': 'application/json',
-  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
   '.wasm': 'application/wasm',
 };
 

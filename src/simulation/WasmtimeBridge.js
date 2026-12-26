@@ -1,3 +1,5 @@
+import { bodyLengths } from '../state/flockDefaults.mjs';
+
 /**
  * WASM モジュールとのやり取りをまとめるラッパークラス。
  * Vue レイヤーでの wasm 呼び出しを一元化し、ポインタのキャッシュと
@@ -372,7 +374,7 @@ export class WasmtimeBridge {
   }
 
   getLocalityStats() {
-    const names = ['same_leaf', 'external'];
+    const names = ['cached_same_group', 'cached_cross_group', 'external'];
     const labels = ['le_1', 'le_4', 'le_16', 'le_64', 'le_256', 'gt_256'];
     const result = {};
     for (let kind = 0; kind < names.length; kind += 1) {
@@ -432,16 +434,17 @@ export class WasmtimeBridge {
       threatDecay: toNumber(params.threatDecay, 1.0),
       maxEscapeWeight: toNumber(params.maxEscapeWeight, 0.6),
       baseEscapeStrength: toNumber(params.baseEscapeStrength, 6.0),
-      schoolPullCoefficient: Math.max(0, toNumber(params.schoolPullCoefficient, 0.0002)),
-      schoolPullStartDistance: Math.max(0, toNumber(params.schoolPullStartDistance, 2.5)),
-      schoolPullFullDistance: Math.max(0, toNumber(params.schoolPullFullDistance, 3.0)),
-      schoolPullDenseScale: Math.max(0, Math.min(1, toNumber(params.schoolPullDenseScale, 0.16))),
+      schoolSightRange: Math.max(0, toNumber(params.schoolSightRange, 23)),
       interactionStepFrames: Math.max(1, Math.min(4, Math.round(toNumber(params.interactionStepFrames, 2)))),
 
       // 散らばり過ぎ防止（固定ワールド原点を基準にした見えないソフト境界）。
-      softBoundaryRadius: Math.max(0, toNumber(params.softBoundaryRadius, 100.0)),
-      softBoundaryStart: Math.max(0, toNumber(params.softBoundaryStart, 70.0)),
-      softBoundarySteer: Math.max(0, toNumber(params.softBoundarySteer, 0.25)),
+      softBoundaryRadius: Math.max(0, toNumber(params.softBoundaryRadius, 32)),
+      softBoundaryStart: Math.max(0, toNumber(params.softBoundaryStart, 20)),
+      softBoundarySteer: Math.max(0, toNumber(params.softBoundarySteer, 8)),
+
+      alarmRelay: toNumber(params.alarmRelay, 0.7),
+      startleInterval: toNumber(params.startleInterval, 5),
+      escapeSpeedScale: toNumber(params.escapeSpeedScale, 2.3),
     });
   }
 
@@ -918,20 +921,16 @@ function buildSpeciesParams(wasm, settings) {
       maxNeighbors: Math.max(0, Math.floor(toNumber(raw.maxNeighbors, 0))),
       lambda: toNumber(raw.lambda, 0),
       tau: toNumber(raw.tau, 0),
+      torqueStrength: Math.max(0, toNumber(raw.torqueStrength, 3)),
       horizontalTorque: toNumber(raw.horizontalTorque, 0),
       velocityEpsilon: toNumber(raw.velocityEpsilon, 0.0001),
-      torqueStrength: toNumber(raw.torqueStrength, 0),
-      // 形状パラメータは省略された場合もデフォルト値で補完しておく。
-      bodyHeadLength: toNumber(raw.bodyHeadLength, -0.15),
-      bodyTailLength: toNumber(raw.bodyTailLength, 0.33),
-      bodyRadius: toNumber(raw.bodyRadius, 0.035),
+      ...bodyLengths(raw),
       predatorAlertRadius: toNumber(raw.predatorAlertRadius, 1.0),
       isPredator: Boolean(raw.isPredator),
-      densityReturnStrength: toNumber(raw.densityReturnStrength ?? raw.centerAttractStrength, 0.0),
-      schoolPullEnabled:
-        typeof raw.schoolPullEnabled === 'boolean'
-          ? raw.schoolPullEnabled
-          : !Boolean(raw.isPredator),
+      schoolCohesion: Math.max(0, toNumber(raw.schoolCohesion, 0)),
+      schoolSize: Math.max(1, toNumber(raw.schoolSize, 1)),
+      wander: Math.max(0, toNumber(raw.wander, 0)),
+      glide: Math.max(0, toNumber(raw.glide, 0)),
     });
   });
 
