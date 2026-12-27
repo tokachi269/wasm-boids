@@ -384,7 +384,6 @@ struct VisibleSchoolMass {
   // どれも x 順。見える範囲だけを走査する
   std::vector<SchoolMassCell> own;
   std::vector<SchoolMassCell> ownFar; // 遠くまで見渡すための粗い格子
-  float ownWeight = 0.0f; // 同じ種の合計の匹数
   std::vector<SchoolMassCell> avoided;
 };
 static std::vector<VisibleSchoolMass> visibleSchoolMass; // 添字は種
@@ -448,10 +447,6 @@ collectSchoolMass(const std::vector<SpatialGroup> &groups,
     visible.ownFar.clear();
     std::copy_if(farCells.begin(), farCells.end(),
                  std::back_inserter(visible.ownFar), isOwn);
-    visible.ownWeight = 0.0f;
-    for (const SchoolMassCell &mass : visible.ownFar) {
-      visible.ownWeight += mass.weight;
-    }
     visible.avoided.clear();
     if (speciesParams[sid].isPredator) continue; // 捕食者との関係は脅威と追跡で扱う
     for (const SchoolMassCell &mass : cells) {
@@ -470,7 +465,7 @@ static bool isHuntable(const SpeciesParams &params) {
 // ある場所の魚から見た周囲の仲間。
 struct Companions {
   glm::vec3 toward;    // 見えている仲間のいる向き (長さ 0〜1、囲まれていれば0)
-  float isolation;     // 遠くに見える群れへ戻りたい度合い (1=はぐれて、仲間がほとんどいない)
+  bool lost;           // はぐれて、仲間がほとんど見えない
   glm::vec3 center;    // 見えている仲間の重心
   float longing;       // もっと仲間のいる所へ寄りたい度合い (0=十分な数がいる)
   float oneSided;      // 仲間が片側に偏って見える度合い (0=囲まれている、1=群れの端)
@@ -552,29 +547,19 @@ static Companions lookAround(const SpatialGroup &group, float nearRange,
       1.0f - glm::smoothstep(0.5f * enough, enough, seenWeight);
   const float oneSided =
       weightSum > 1e-6f ? glm::length(direction) / weightSum : 1.0f;
-  // はぐれて仲間がほとんど見えない魚は、遠くまで探す。まとまって離れた魚も、
-  // 遠くに見える群れに比べて自分たちがごく少数なら、大きい群れの方を選ぶ。
-  constexpr float kTinyShare = 0.005f;  // これ以下なら、はぐれたのと同じ
-  constexpr float kStableShare = 0.025f; // これ以上なら、別の群れとして泳ぐ
-  const float nearWeight = seenWeight;
-  float isolation = nearWeight < fewCompanions ? 1.0f : 0.0f;
-  if (sightRange > nearRange &&
-      (isolation > 0.0f ||
-       nearWeight < kStableShare * glm::min(visible.ownWeight, enough))) {
+  // はぐれて仲間がほとんど見えない魚だけ、遠くまで探す。
+  const bool lost = seenWeight < fewCompanions;
+  if (lost && sightRange > nearRange) {
     lookWithin(visible.ownFar, sightRange);
-    isolation = glm::max(
-        isolation, 1.0f - glm::smoothstep(kTinyShare, kStableShare,
-                                          nearWeight / glm::min(seenWeight, enough)));
-  }
-  if (isolation <= 0.0f && anxiety > 0.05f) {
+  } else if (anxiety > 0.05f) {
     // 怖い思いをした魚は、一緒に逃げた数匹では安心せず、周りの大きな群れを探す。
     lookWithin(visible.own, glm::min(2.5f * nearRange, sightRange));
   }
   if (weightSum <= 1e-6f) {
-    return {glm::vec3(0.0f), isolation, group.center, longing, oneSided, avoidance};
+    return {glm::vec3(0.0f), lost, group.center, longing, oneSided, avoidance};
   }
   direction /= weightSum;
-  return {direction, isolation, group.center + offsets / weightSum, longing,
+  return {direction, lost, group.center + offsets / weightSum, longing,
           oneSided, avoidance};
 }
 
@@ -1717,7 +1702,7 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
     const glm::vec3 homing =
         companions.toward *
         (selfParams.schoolCohesion *
-         glm::max(companions.isolation,
+         glm::max(companions.lost ? 1.0f : 0.0f,
                   kRegroupPull * buf->stresses[gIdx] * companions.longing));
     const glm::vec3 heading = safeNormalizeOr(vel, glm::vec3(0.0f));
     const auto schoolCohesionAt = [&](float fullness) {
