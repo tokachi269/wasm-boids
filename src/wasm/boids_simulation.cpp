@@ -4,11 +4,14 @@
 #include "boids_buffers.h"
 #include <chrono>
 #include "platform_utils.h"
+#include "pool_accessor.h"
 #include "simulation_tuning.h"
 #include "species_params.h"
 #include <algorithm>
+#include <atomic>
 #include <cfloat>
 #include <cmath>
+#include <future>
 #include <glm/glm.hpp>
 #include <glm/gtx/norm.hpp>
 #include <glm/gtx/rotate_vector.hpp>
@@ -706,30 +709,26 @@ BoidSimulation::~BoidSimulation() {
 
 // プール管理
 BoidUnit *BoidSimulation::getUnitFromPool() {
-  if (!unitPool.empty()) {
-    BoidUnit *unit = unitPool.top();
-    unitPool.pop();
-
-  // リセット
-    unit->children.clear();
-    unit->indices.clear();
-    unit->center = glm::vec3(0.0f);
-    unit->averageVelocity = glm::vec3(0.0f);
-    unit->radius = 0.0f;
-    unit->simpleDensity = 0.0f;
-    unit->frameCount = 0;
-    unit->speciesId = -1;
-    unit->simulation = this;
-    unit->buf = &buf;
-
-    return unit;
+  BoidUnit *unit = nullptr;
+  {
+    std::lock_guard lock(unitPoolMutex_); // 枝を手分けして組み立てる間に同時に呼ばれる
+    if (unitPool.empty()) {
+      unit = new BoidUnit();
+    } else {
+      unit = unitPool.top();
+      unitPool.pop();
+    }
   }
-
-  // プールが空の場合は新規作成
-  BoidUnit *unit = new BoidUnit();
+  unit->children.clear();
+  unit->indices.clear();
+  unit->center = glm::vec3(0.0f);
+  unit->averageVelocity = glm::vec3(0.0f);
+  unit->radius = 0.0f;
+  unit->simpleDensity = 0.0f;
+  unit->frameCount = 0;
+  unit->speciesId = -1;
   unit->simulation = this;
   unit->buf = &buf;
-  unit->simpleDensity = 0.0f;
   return unit;
 }
 
@@ -853,15 +852,46 @@ void BoidSimulation::build() {
   std::vector<int> indices(buf.positions.size());
   std::iota(indices.begin(), indices.end(), 0);
 
+  // 大きいまとまりは順に分け、小さくなった枝から手分けして組み立てる。
   std::vector<int> scratch;
-  buildRecursive(root, indices, scratch);
-  // printTree(root, 0);
+  const std::size_t taskLimit = simulationTaskLimit();
+  if (taskLimit <= 1 || isUnitSimpleDensityRequested()) {
+    buildRecursive(root, indices, scratch, nullptr);
+  } else {
+    DeferredBranches deferred;
+    deferred.branchSize = indices.size() / (taskLimit * 3);
+    buildRecursive(root, indices, scratch, &deferred);
+    std::atomic<std::size_t> next{0};
+    const auto buildBranches = [&] {
+      std::vector<int> branchScratch;
+      for (std::size_t i = next++; i < deferred.branches.size(); i = next++) {
+        const auto &[node, branch] = deferred.branches[i];
+        buildRecursive(node, branch, branchScratch, nullptr);
+      }
+    };
+    std::vector<std::future<void>> helpers;
+    for (std::size_t i = 1; i < taskLimit; ++i) {
+      helpers.push_back(getThreadPool().enqueue(buildBranches));
+    }
+    buildBranches();
+    for (auto &helper : helpers) helper.get();
+    // 境界は子から親の順に求める。
+    for (auto it = deferred.trunk.rbegin(); it != deferred.trunk.rend(); ++it) {
+      (*it)->computeBoundingSphere();
+    }
+  }
   setRenderPointersToReadBuffers();
 }
 
 // indices は子へ渡す順に並べ替えられる。scratch は再帰全体で使い回す。
+// deferred を渡すと、小さくなった枝は組み立てずにそこへ残す。
 void BoidSimulation::buildRecursive(BoidUnit *node, std::span<int> indices,
-                                    std::vector<int> &scratch) {
+                                    std::vector<int> &scratch,
+                                    DeferredBranches *deferred) {
+  if (deferred && indices.size() <= deferred->branchSize) {
+    deferred->branches.emplace_back(node, indices);
+    return;
+  }
 
   // 既存の children をクリア
   node->children.clear();
@@ -997,11 +1027,11 @@ void BoidSimulation::buildRecursive(BoidUnit *node, std::span<int> indices,
   node->children.push_back(leftChild);
   node->children.push_back(rightChild);
 
-  buildRecursive(leftChild, indices.first(leftCount), scratch);
-  buildRecursive(rightChild, indices.subspan(leftCount), scratch);
-
   node->speciesId = -1; // 内部ノードは種を持たない
-  node->computeBoundingSphere();
+  if (deferred) deferred->trunk.push_back(node);
+  buildRecursive(leftChild, indices.first(leftCount), scratch, deferred);
+  buildRecursive(rightChild, indices.subspan(leftCount), scratch, deferred);
+  if (!deferred) node->computeBoundingSphere();
 }
 
 void BoidSimulation::update(float dt) {
@@ -1478,7 +1508,7 @@ void BoidSimulation::initializeBoids(
   std::vector<int> indices(totalCount);
   std::iota(indices.begin(), indices.end(), 0);
   std::vector<int> scratch;
-  buildRecursive(root, indices, scratch);
+  buildRecursive(root, indices, scratch, nullptr);
 
   // BoidメモリーとActiveNeighborsを初期化
   initializeBoidMemories(globalSpeciesParams);

@@ -26,9 +26,6 @@
 #include <utility>
 #include <vector>
 
-#ifdef __EMSCRIPTEN__
-#include <emscripten/threading.h>
-#endif
 
 
 namespace {
@@ -901,7 +898,9 @@ void BoidUnit::computeBoundingSphere() {
     if (indices.empty())
     {
       simpleDensity = 0.0f;
-      simulation.setUnitSimpleDensity(id, 0.0f);
+      if (simulation.isUnitSimpleDensityRequested()) {
+        simulation.setUnitSimpleDensity(id, 0.0f);
+      }
       return;
     }
 
@@ -965,7 +964,9 @@ void BoidUnit::computeBoundingSphere() {
     }
     radius = maxOuterDistance;
     simpleDensity = 0.0f;
-    simulation.setUnitSimpleDensity(id, 0.0f);
+    if (simulation.isUnitSimpleDensityRequested()) {
+      simulation.setUnitSimpleDensity(id, 0.0f);
+    }
   }
 }
 
@@ -1256,23 +1257,7 @@ void BoidUnit::updateRecursive(float dt, int interactionSlice,
   asyncTasks.clear();
   asyncTasks.reserve(16);
 
-  const std::size_t hw = std::max(1u, std::thread::hardware_concurrency());
-  // タスク数は CPU スレッド数に比例させるが、過剰分割は逆効果なので上限を付ける。
-  std::size_t maxTasks = std::min<std::size_t>(hw, 8);
-  const std::size_t maxTasksOverride =
-      boidsMaxTasksOverride().load(std::memory_order_relaxed);
-  if (maxTasksOverride > 0) {
-    maxTasks = std::min(maxTasks, maxTasksOverride);
-  }
-
-#ifdef __EMSCRIPTEN__
-  // main browser thread で Atomics.wait/futex wait すると待ち時間が支配的になりやすい。
-  // 8 logical thread環境では8 taskまで使うと描画と競合したため、実測で最良だった
-  // 6 taskを上限にしてブラウザ側の余力を残す。
-  if (emscripten_is_main_browser_thread()) {
-    maxTasks = std::min<std::size_t>(maxTasks, 6);
-  }
-#endif
+  const std::size_t maxTasks = simulationTaskLimit();
 
   auto runParallelRanges = [&](std::size_t total, int parallelPhase,
                                auto &&fn) {

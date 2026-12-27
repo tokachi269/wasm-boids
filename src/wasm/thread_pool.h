@@ -26,7 +26,7 @@ private:
 
 // thread_pool.cpp  —  いわゆる典型的実装
 #include "thread_pool.h"
-ThreadPool::ThreadPool(std::size_t n) {
+inline ThreadPool::ThreadPool(std::size_t n) {
     for (std::size_t i = 0; i < n; ++i) {
         workers_.emplace_back([this]{
             for (;;) {
@@ -43,7 +43,7 @@ ThreadPool::ThreadPool(std::size_t n) {
         });
     }
 }
-ThreadPool::~ThreadPool() {
+inline ThreadPool::~ThreadPool() {
     {
         std::lock_guard lk(mtx_);
         stop_ = true;

@@ -1,5 +1,6 @@
 #pragma once
 #include <stack>
+#include <mutex>
 #include <vector>
 #include <array>
 #include <cstdint>
@@ -15,7 +16,6 @@
 #include "steering_environment.h"
 #ifdef BOIDS_INTERACTION_DIAGNOSTICS
 #include "interaction_diagnostics.h"
-#include <mutex>
 #endif
 
 // 群れシミュレーションの世界状態（更新ループ・SoAバッファ・デバッグ集計）を保持する。
@@ -342,6 +342,7 @@ private:
 
     // BoidUnit プール
     std::stack<BoidUnit*> unitPool;
+    std::mutex unitPoolMutex_;
 
     // 現在使用中の SpatialIndex 実装。
     // - 既定は BoidUnit ツリーを使う BoidTreeSpatialIndex。
@@ -379,8 +380,14 @@ private:
     bool reorderStorageByLeafOrder();
     bool validateReorderedState(const SoABuffers &before) const;
     void remapTreeIndices(BoidUnit *node, const std::vector<int> &oldToNew);
+    // あとで手分けして組み立てる枝と、その上にある幹（親から子の順）。
+    struct DeferredBranches {
+        std::size_t branchSize = 0; // この匹数以下になったら枝として残す
+        std::vector<std::pair<BoidUnit *, std::span<int>>> branches;
+        std::vector<BoidUnit *> trunk;
+    };
     void buildRecursive(BoidUnit *node, std::span<int> indices,
-                        std::vector<int> &scratch);
+                        std::vector<int> &scratch, DeferredBranches *deferred);
     void trySplitRecursive(BoidUnit *node);
     void collectLeaves(const BoidUnit *node, std::vector<BoidUnit *> &leaves) const;
 
