@@ -135,6 +135,12 @@
         </div>
 
         <div class="setting-row">
+          <label :for="`${idPrefix}-swimRange`" :title="settingHelp.swimRange">泳ぐ範囲<br />(Swim Range):</label>
+          <input :id="`${idPrefix}-swimRange`" type="range" v-model.number="edited.swimRange" min="0.1" max="1" step="0.05" :title="settingHelp.swimRange" />
+          <input aria-label="泳ぐ範囲の値" class="value-input" type="number" v-model.number="edited.swimRange" min="0.1" max="1" step="0.05" :title="settingHelp.swimRange" />
+        </div>
+
+        <div class="setting-row">
           <label :for="`${idPrefix}-schoolSize`" :title="settingHelp.schoolSize">集まりたい数<br />(School Size):</label>
           <input :id="`${idPrefix}-schoolSize`" class="value-input" type="number" v-model.number="edited.schoolSize" min="1" step="1" :title="settingHelp.schoolSize" />
         </div>
@@ -241,6 +247,7 @@ const settingHelp = {
   schoolSize: '周りにこの数の仲間が見えると、それ以上は集まろうとしない。小さいほど小さな群れに分かれ、1でほぼ単独になる。',
   wander: '仲間の影響とは別に、自分から向きを変え続ける大きさ。0にするとまっすぐ進みやすい。',
   glide: '尾を振って加速し、惰性で進む緩急の幅。0にすると休まず尾を振り続ける。',
+  swimRange: '遊泳域のうち泳ぎ回る広さ。1で全体を使い、小さいほど中央に留まる。',
   maxSpeed: '平常時に泳ぐ速さの目安。逃避時はこの値に「逃避速度倍率」を掛けた速さまで上がる。',
   maxTurnAngle: '平常時に曲がる速さの上限。泳ぐ速さには影響されない。驚いたときは自動で最大5倍まで上がる。',
   maxNeighbors: '近傍として見る最大数。小さいと局所的、大きいと全体的な動きになる。',

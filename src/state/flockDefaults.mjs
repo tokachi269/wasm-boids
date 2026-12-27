@@ -72,6 +72,7 @@ export const DEFAULT_SPECIES = [
     schoolSize: 100000, // 周りにこの数の仲間が見えれば、それ以上は集まろうとしない
     wander: 0, // 自分から向きを変えるゆらぎの大きさ
     glide: 0.2, // 尾を振って加速し、惰性で進む緩急の幅
+    swimRange: 0.4, // 主役なので遊泳域の中央に留め、ほかの種がその周りを泳ぐ
     isPredator: false,
     speciesId: 0,
     model: "sardine",

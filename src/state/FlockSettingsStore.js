@@ -34,6 +34,7 @@ const DEFAULT_SPECIES_FALLBACK = {
   schoolSize: 200,
   wander: 0.1,
   glide: 0.2,
+  swimRange: 1,
   model: 'sardine',
   bodyScale: 1,
   bodyTint: '#ffffff',
@@ -377,6 +378,7 @@ function sanitizeSpeciesEntry(entry = {}, fallback = DEFAULT_SPECIES_FALLBACK) {
   result.schoolSize = Math.max(1, toFinite(merged.schoolSize, base.schoolSize ?? 200));
   result.wander = Math.max(0, toFinite(merged.wander, base.wander ?? 0.1));
   result.glide = Math.min(0.6, Math.max(0, toFinite(merged.glide, base.glide ?? 0.2)));
+  result.swimRange = Math.min(1, Math.max(0.1, toFinite(merged.swimRange, base.swimRange ?? 1)));
   result.bodyScale = Math.max(0.1, toFinite(merged.bodyScale, base.bodyScale ?? 1));
 
   return result;

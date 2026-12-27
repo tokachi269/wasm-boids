@@ -1621,16 +1621,17 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
       groupAnxiety);
   const glm::vec3 seenSchoolCenter = companions.center;
   // 遊泳域の端では、個体ごとではなく見えている仲間のまとまりごとに向きを変える。
+  // 泳ぐ範囲の狭い種は、中央に近いところから緩やかに向きを変える。
   glm::vec3 boundarySteer(0.0f);
   const float boundaryDistance = glm::length(seenSchoolCenter);
-  if (tuning.softBoundaryRadius > 0.0f &&
-      boundaryDistance > tuning.softBoundaryStart) {
+  const float boundaryStart = tuning.softBoundaryStart * leafParams.swimRange;
+  if (tuning.softBoundaryRadius > 0.0f && boundaryDistance > boundaryStart) {
     boundarySteer =
         seenSchoolCenter *
-        (-tuning.softBoundarySteer / boundaryDistance *
-         glm::smoothstep(tuning.softBoundaryStart,
-                         glm::max(tuning.softBoundaryRadius,
-                                  tuning.softBoundaryStart + 1e-3f),
+        (-tuning.softBoundarySteer * leafParams.swimRange / boundaryDistance *
+         glm::smoothstep(boundaryStart,
+                         glm::max(tuning.softBoundaryRadius * leafParams.swimRange,
+                                  boundaryStart + 1e-3f),
                          boundaryDistance));
   }
   // 別の種とは混ざらず、すれ違うように避ける。

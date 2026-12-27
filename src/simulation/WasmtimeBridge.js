@@ -931,6 +931,7 @@ function buildSpeciesParams(wasm, settings) {
       schoolSize: Math.max(1, toNumber(raw.schoolSize, 1)),
       wander: Math.max(0, toNumber(raw.wander, 0)),
       glide: Math.max(0, toNumber(raw.glide, 0)),
+      swimRange: Math.max(0.1, toNumber(raw.swimRange, 1)),
     });
   });
 
