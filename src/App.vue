@@ -636,7 +636,7 @@ function placeCameraForSchool() {
   const scale = THREE.MathUtils.clamp(Math.cbrt(count / 20000), 0.4, 1.5);
   // 縦長の画面では、横にはみ出しにくい距離まで下げる。
   const portrait = Math.max(1, 0.7 / camera.aspect);
-  camera.position.set(14, 0, 14).multiplyScalar(scale * portrait);
+  camera.position.set(9.5, 0, 9.5).multiplyScalar(scale * portrait);
   camera.position.y = -3;
 }
 
