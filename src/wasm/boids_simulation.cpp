@@ -46,8 +46,9 @@ constexpr int kClusterMinLeafBoids = 6;           // これ未満の leaf はノ
 constexpr float kClusterDebugMinWeight = 18.0f;   // 可視化や school 入力に使う最小重み
 constexpr float kClusterDebugMaxStaleSeconds = 45.0f * kReferenceFrameSeconds;
 
-// dist <= linkScale * (r_i + r_j) で同一群れ候補とする（大きいほど群れが繋がりやすい）。
-constexpr float kSchoolLinkScale = 1.35f;
+// dist <= linkScale * (r_i + r_j) で同一群れとする。小クラスターの半径は実際の塊の約2倍なので、
+// 1に近いと離れて泳ぐ群れまでつながり、何もない中間点へ両方が引かれてしまう。
+constexpr float kSchoolLinkScale = 0.7f;
 constexpr int kMaxSchoolsPerSpecies = 12;         // 種あたりの大クラスター上限（大きいほど群れ分割を保持）
 constexpr float kSchoolConfidenceRiseScale = 0.40f;
 constexpr float kSchoolConfidenceDecayScale = 0.50f;
