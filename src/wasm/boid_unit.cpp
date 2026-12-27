@@ -489,6 +489,17 @@ static void visitNear(const std::vector<SchoolMassCell> &cells, float centerX,
   }
 }
 
+// 後ろへ引く力は、速さを保って泳ぐ魚の向きを変えられない。
+// 目標が後ろにあるときは、同じ強さで横へ回り込む力に変える。
+static glm::vec3 turnToward(const glm::vec3 &pull, const glm::vec3 &heading) {
+  const float ahead = glm::dot(pull, heading);
+  if (ahead >= 0.0f) return pull;
+  const glm::vec3 sideways = pull - heading * ahead;
+  const float length2 = glm::length2(sideways);
+  if (length2 < 1e-12f) return pull;
+  return sideways * glm::sqrt(glm::length2(pull) / length2);
+}
+
 static Companions lookAround(const SpatialGroup &group, float nearRange,
                              float sightRange, float schoolSize,
                              float anxiety) {
@@ -1639,8 +1650,7 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
   }
   // 別の種とは混ざらず、すれ違うように避ける。
   constexpr float kOtherSpeciesSteer = 8.0f;
-  const glm::vec3 schoolSteer =
-      boundarySteer + companions.avoidance * kOtherSpeciesSteer;
+  const glm::vec3 avoidSteer = companions.avoidance * kOtherSpeciesSteer;
 
   for (std::size_t index = 0; index < localCount; ++index) {
     // -------------------------------------------------------
@@ -1709,6 +1719,7 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
         (selfParams.schoolCohesion *
          glm::max(companions.isolation,
                   kRegroupPull * buf->stresses[gIdx] * companions.longing));
+    const glm::vec3 heading = safeNormalizeOr(vel, glm::vec3(0.0f));
     const auto schoolCohesionAt = [&](float fullness) {
       // 近くに仲間がいても、片側にしかいなければ群れの端なので中へ引かれる。
       constexpr float kDensePull = 0.1f; // 仲間に囲まれた魚に残る引力
@@ -1716,10 +1727,11 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
       const float dense = glm::max(
           kDensePull, kEdgePull * glm::smoothstep(0.15f, 0.5f, companions.oneSided));
       const float sparse = 1.0f - glm::smoothstep(0.25f, 0.75f, fullness);
-      return homing +
-             schoolPull * (companions.longing * glm::mix(dense, 1.0f, sparse));
+      return turnToward(
+          homing + schoolPull * (companions.longing * glm::mix(dense, 1.0f, sparse)),
+          heading);
     };
-    buf->accelerations[gIdx] += schoolSteer;
+    buf->accelerations[gIdx] += turnToward(boundarySteer, heading) + avoidSteer;
     // 近接回避は距離ベースの軽量反発で扱う。
     // - 近傍ごとの高コスト計算や、相手状態の更新は避けて並列性を保つ。
     float threatLevel = glm::clamp(buf->predatorThreats[gIdx], 0.0f, 1.0f);
