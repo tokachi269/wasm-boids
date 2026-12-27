@@ -34,7 +34,7 @@ struct SpeciesParams {
   float wander = 0.0f;
   // 尾を振って加速し、惰性で進む緩急の幅。巡航の速さに対する割合で、0なら休まず尾を振る。
   float glide = 0.0f;
-  // 遊泳域のうち泳ぎ回る広さ (0.1〜1)。小さい種ほど、遊泳域の中央に留まる。
+  // 遊泳域のうち泳ぎ回る広さ (0.1〜1)。小さい種ほど、全体の重心が中央に留まる。
   float swimRange = 1.0f;
   bool isPredator = false; // この種が捕食者かどうか
 };

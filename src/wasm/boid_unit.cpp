@@ -385,6 +385,7 @@ struct VisibleSchoolMass {
   std::vector<SchoolMassCell> own;
   std::vector<SchoolMassCell> ownFar; // 遠くまで見渡すための粗い格子
   std::vector<SchoolMassCell> avoided;
+  glm::vec3 wholeCenter = glm::vec3(0.0f); // 同じ種の全員の重心
 };
 static std::vector<VisibleSchoolMass> visibleSchoolMass; // 添字は種
 
@@ -447,6 +448,13 @@ collectSchoolMass(const std::vector<SpatialGroup> &groups,
     visible.ownFar.clear();
     std::copy_if(farCells.begin(), farCells.end(),
                  std::back_inserter(visible.ownFar), isOwn);
+    glm::vec3 sum(0.0f);
+    float weight = 0.0f;
+    for (const SchoolMassCell &mass : visible.ownFar) {
+      sum += mass.center * mass.weight;
+      weight += mass.weight;
+    }
+    visible.wholeCenter = sum / glm::max(weight, 1.0f);
     visible.avoided.clear();
     if (speciesParams[sid].isPredator) continue; // 捕食者との関係は脅威と追跡で扱う
     for (const SchoolMassCell &mass : cells) {
@@ -1621,18 +1629,24 @@ void BoidUnit::computeBoidInteraction(const SpatialGroup &group,
       groupAnxiety);
   const glm::vec3 seenSchoolCenter = companions.center;
   // 遊泳域の端では、個体ごとではなく見えている仲間のまとまりごとに向きを変える。
-  // 泳ぐ範囲の狭い種は、中央に近いところから緩やかに向きを変える。
-  glm::vec3 boundarySteer(0.0f);
-  const float boundaryDistance = glm::length(seenSchoolCenter);
-  const float boundaryStart = tuning.softBoundaryStart * leafParams.swimRange;
-  if (tuning.softBoundaryRadius > 0.0f && boundaryDistance > boundaryStart) {
-    boundarySteer =
-        seenSchoolCenter *
-        (-tuning.softBoundarySteer * leafParams.swimRange / boundaryDistance *
-         glm::smoothstep(boundaryStart,
-                         glm::max(tuning.softBoundaryRadius * leafParams.swimRange,
-                                  boundaryStart + 1e-3f),
-                         boundaryDistance));
+  const auto inwardFrom = [&](const glm::vec3 &center, float range) {
+    const float distance = glm::length(center);
+    const float start = tuning.softBoundaryStart * range;
+    if (tuning.softBoundaryRadius <= 0.0f || distance <= start) {
+      return glm::vec3(0.0f);
+    }
+    return center *
+           (-tuning.softBoundarySteer * range / distance *
+            glm::smoothstep(start,
+                            glm::max(tuning.softBoundaryRadius * range, start + 1e-3f),
+                            distance));
+  };
+  glm::vec3 boundarySteer = inwardFrom(seenSchoolCenter, 1.0f);
+  if (leafParams.swimRange < 1.0f) {
+    // 泳ぐ範囲の狭い種は、種全体の重心を遊泳域の中央に留める。
+    // 群れごとに中央へ引くと、分かれた群れが中央でぶつかって1つになってしまう。
+    boundarySteer += inwardFrom(visibleSchoolMass[group.speciesId].wholeCenter,
+                                leafParams.swimRange);
   }
   // 別の種とは混ざらず、すれ違うように避ける。
   constexpr float kOtherSpeciesSteer = 8.0f;
