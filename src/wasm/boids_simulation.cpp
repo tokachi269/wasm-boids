@@ -22,6 +22,7 @@
 #include <numeric>
 #include <random>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 #include <limits>
@@ -46,9 +47,9 @@ constexpr int kClusterMinLeafBoids = 6;           // これ未満の leaf はノ
 constexpr float kClusterDebugMinWeight = 18.0f;   // 可視化や school 入力に使う最小重み
 constexpr float kClusterDebugMaxStaleSeconds = 45.0f * kReferenceFrameSeconds;
 
-// dist <= linkScale * (r_i + r_j) で同一群れとする。小クラスターの半径は実際の塊の約2倍なので、
-// 1に近いと離れて泳ぐ群れまでつながり、何もない中間点へ両方が引かれてしまう。
-constexpr float kSchoolLinkScale = 0.7f;
+// 魚のいる格子が隣り合って続いている範囲を、1つの群れとする。
+constexpr float kSchoolCellSize = 2.0f;
+constexpr float kMinSchoolFish = 30.0f; // これより少ない集まりは群れとみなさない
 constexpr int kMaxSchoolsPerSpecies = 12;         // 種あたりの大クラスター上限（大きいほど群れ分割を保持）
 constexpr float kSchoolConfidenceRiseScale = 0.40f;
 constexpr float kSchoolConfidenceDecayScale = 0.50f;
@@ -677,7 +678,7 @@ int BoidSimulation::getSpeciesClustersCount() const {
 }
 
 uintptr_t BoidSimulation::getSpeciesSchoolClustersPtr() {
-  // 大クラスターは小クラスターを前提にするため、両方を要求扱いにする。
+  // 両方を要求扱いにする。
   markDebugRequest(kDebugRequestSpeciesClusters | kDebugRequestSpeciesSchoolClusters);
   if (speciesSchoolClusterBufferDirty) {
     rebuildSpeciesSchoolClusterDebugBuffer();
@@ -1117,7 +1118,7 @@ void BoidSimulation::update(float dt) {
     clusterUpdateDtAccumulator_ = 0.0f;
 
     updateSpeciesClusters(clusteredDt);
-    // 小クラスターを素材に、より大きい「群れ」中心を推定（10秒EMAで安定化）。
+    // 途切れずつながっている魚を1つの群れとして、その中心を追跡する。
     updateSpeciesSchoolClusters(clusteredDt);
   }
   recordPhase(Phase::ClusterUpdate, clusterUpdateStart,
@@ -1991,56 +1992,104 @@ bool BoidSimulation::isUnitSimpleDensityRequested() const {
 
 namespace {
 
-// 32点程度の近傍グラフを高速にまとめるための簡易Union-Find。
-struct SmallUnionFind {
-  int parent[32];
-  int rank[32];
-  int count = 0;
-
-  void init(int n) {
-    count = n;
-    for (int i = 0; i < n; ++i) {
-      parent[i] = i;
-      rank[i] = 0;
-    }
-  }
-
-  int find(int x) {
-    int p = parent[x];
-    while (p != parent[p]) {
-      p = parent[p];
-    }
-    while (x != parent[x]) {
-      int next = parent[x];
-      parent[x] = p;
-      x = next;
-    }
-    return p;
-  }
-
-  void unite(int a, int b) {
-    int ra = find(a);
-    int rb = find(b);
-    if (ra == rb) {
-      return;
-    }
-    if (rank[ra] < rank[rb]) {
-      parent[ra] = rb;
-    } else if (rank[ra] > rank[rb]) {
-      parent[rb] = ra;
-    } else {
-      parent[rb] = ra;
-      rank[ra] += 1;
-    }
-  }
+// 途切れずつながっている魚のまとまり。
+struct ConnectedSchool {
+  glm::vec3 center = glm::vec3(0.0f);
+  glm::vec3 velocity = glm::vec3(0.0f);
+  float weight = 0.0f;
+  float radius = 1.0f;
+  int cellCount = 0;
 };
 
-struct SchoolComponent {
+struct FishCell {
+  glm::ivec3 index;
   glm::vec3 sumPos = glm::vec3(0.0f);
   glm::vec3 sumVel = glm::vec3(0.0f);
-  float sumWeight = 0.0f;
-  float radius = 1.0f;
-  int memberCount = 0;
+  float weight = 0.0f;
+  bool visited = false;
+};
+
+struct FishCellGrid {
+  std::vector<FishCell> cells;
+  std::unordered_map<uint64_t, std::size_t> indices;
+  std::size_t last = 0; // 直前に足した格子。近い魚が続くので、多くは検索せずに済む
+
+  void clear() {
+    cells.clear();
+    indices.clear();
+  }
+
+  static uint64_t keyOf(const glm::ivec3 &index) {
+    const auto pack = [](int value) {
+      return static_cast<uint64_t>(value) & 0x1fffffu;
+    };
+    return (pack(index.x) << 42) | (pack(index.y) << 21) | pack(index.z);
+  }
+
+  void add(const SpatialGroup &group) {
+    const glm::ivec3 index(glm::floor(group.center / kSchoolCellSize));
+    if (last >= cells.size() || cells[last].index != index) {
+      const auto [it, inserted] = indices.try_emplace(keyOf(index), cells.size());
+      if (inserted) {
+        cells.push_back({index});
+      }
+      last = it->second;
+    }
+    FishCell &cell = cells[last];
+    const float weight = static_cast<float>(group.count);
+    cell.sumPos += group.center * weight;
+    cell.sumVel += group.averageVelocity * weight;
+    cell.weight += weight;
+  }
+
+  // 隣り合う格子をたどってまとめ、匹数の多い順に並べる。
+  std::vector<ConnectedSchool> connectedSchools() {
+    std::vector<ConnectedSchool> schools;
+    std::vector<std::size_t> members;
+    for (std::size_t start = 0; start < cells.size(); ++start) {
+      if (cells[start].visited) {
+        continue;
+      }
+      ConnectedSchool school;
+      members.assign(1, start);
+      cells[start].visited = true;
+      for (std::size_t next = 0; next < members.size(); ++next) {
+        const FishCell &cell = cells[members[next]];
+        school.center += cell.sumPos;
+        school.velocity += cell.sumVel;
+        school.weight += cell.weight;
+        for (int x = -1; x <= 1; ++x) {
+          for (int y = -1; y <= 1; ++y) {
+            for (int z = -1; z <= 1; ++z) {
+              const auto it = indices.find(keyOf(cell.index + glm::ivec3(x, y, z)));
+              if (it != indices.end() && !cells[it->second].visited) {
+                cells[it->second].visited = true;
+                members.push_back(it->second);
+              }
+            }
+          }
+        }
+      }
+      if (school.weight < kMinSchoolFish) {
+        continue;
+      }
+      school.center /= school.weight;
+      school.velocity /= school.weight;
+      school.cellCount = static_cast<int>(members.size());
+      for (const std::size_t member : members) {
+        const FishCell &cell = cells[member];
+        school.radius = glm::max(
+            school.radius, glm::distance(cell.sumPos / cell.weight, school.center) +
+                               kSchoolCellSize);
+      }
+      schools.push_back(school);
+    }
+    std::stable_sort(schools.begin(), schools.end(),
+                     [](const ConnectedSchool &a, const ConnectedSchool &b) {
+                       return a.weight > b.weight;
+                     });
+    return schools;
+  }
 };
 
 } // namespace
@@ -2062,10 +2111,20 @@ void BoidSimulation::updateSpeciesSchoolClusters(float dt) {
   // 旧実装の 3 frame ごとの係数を基準に、経過時間へ変換する。
   constexpr float kReferenceBaseAlpha = 0.01f;
 
-  // species ごとに「小クラスター集合」をまとめて上位クラスタを推定
+  static std::vector<FishCellGrid> grids; // 確保した領域を使い回す
+  grids.resize(speciesCount);
+  for (FishCellGrid &grid : grids) {
+    grid.clear();
+  }
+  forEachGroup([&](const SpatialGroup &group) {
+    const int sid = group.speciesId;
+    if (group.count > 0 && sid >= 0 && sid < static_cast<int>(speciesCount)) {
+      grids[sid].add(group);
+    }
+  });
+
   for (std::size_t sid = 0; sid < speciesCount; ++sid) {
     auto &schools = speciesSchoolClusters[sid];
-    const auto &smallClusters = speciesClusters[sid];
     const SpeciesParams &params = globalSpeciesParams[sid];
 
     // 前回速度で中心を等速移流し、移動する群れへの追従遅れを補う。
@@ -2076,21 +2135,11 @@ void BoidSimulation::updateSpeciesSchoolClusters(float dt) {
       }
     }
 
-    // active な小クラスターをインデックス化（最大 32 前提）
-    int activeIndices[32];
-    int activeCount = 0;
-    for (int i = 0; i < static_cast<int>(smallClusters.size()) && activeCount < 32; ++i) {
-      const auto &c = smallClusters[i];
-      if (!isFreshCluster(c, simulationTimeSeconds_,
-                          kClusterDebugMaxStaleSeconds,
-                          kClusterDebugMinWeight)) {
-        continue;
-      }
-      activeIndices[activeCount++] = i;
-    }
+    const std::vector<ConnectedSchool> components = grids[sid].connectedSchools();
+    const int componentCount = static_cast<int>(components.size());
 
     // 入力が無い場合は既存のschoolを減衰
-    if (activeCount <= 0) {
+    if (componentCount <= 0) {
       for (auto &s : schools) {
         if (!s.active) {
           continue;
@@ -2107,83 +2156,6 @@ void BoidSimulation::updateSpeciesSchoolClusters(float dt) {
       continue;
     }
 
-    // 近接グラフを作り、連結成分（=密集塊）を抽出
-    SmallUnionFind uf;
-    uf.init(activeCount);
-
-    for (int a = 0; a < activeCount; ++a) {
-      const auto &ca = smallClusters[activeIndices[a]];
-      const float ra = glm::max(ca.radius, 0.5f);
-      for (int b = a + 1; b < activeCount; ++b) {
-        const auto &cb = smallClusters[activeIndices[b]];
-        const float rb = glm::max(cb.radius, 0.5f);
-        const glm::vec3 diff = cb.center - ca.center;
-        const float distSq = glm::dot(diff, diff);
-        const float link = glm::clamp(kSchoolLinkScale * (ra + rb), 1.0f, 600.0f);
-        if (distSq <= link * link) {
-          uf.unite(a, b);
-        }
-      }
-    }
-
-    // root -> componentId へ詰め替え（最大32なので配列で十分）
-    int rootToComponent[32];
-    for (int i = 0; i < 32; ++i) {
-      rootToComponent[i] = -1;
-    }
-    SchoolComponent components[32];
-    int componentCount = 0;
-
-    for (int a = 0; a < activeCount; ++a) {
-      const int root = uf.find(a);
-      int cid = rootToComponent[root];
-      if (cid < 0) {
-        cid = componentCount++;
-        rootToComponent[root] = cid;
-        components[cid] = SchoolComponent{};
-      }
-      const auto &c = smallClusters[activeIndices[a]];
-      const float w = glm::clamp(c.weight, 0.25f, 50000.0f);
-      components[cid].sumPos += c.center * w;
-      components[cid].sumVel += c.avgVelocity * w;
-      components[cid].sumWeight += w;
-      components[cid].memberCount += 1;
-      // radius は後で中心が決まってから再計算したいが、まずは下限を確保
-      components[cid].radius = glm::max(components[cid].radius, c.radius);
-    }
-
-    // component の中心・半径を確定
-    glm::vec3 compCenter[32];
-    glm::vec3 compVel[32];
-    float compRadius[32];
-    float compWeight[32];
-    int compMembers[32];
-
-    for (int c = 0; c < componentCount; ++c) {
-      const float invW = components[c].sumWeight > 1e-6f ? (1.0f / components[c].sumWeight) : 0.0f;
-      compCenter[c] = components[c].sumPos * invW;
-      compVel[c] = components[c].sumVel * invW;
-      compWeight[c] = components[c].sumWeight;
-      compMembers[c] = components[c].memberCount;
-
-      float r = 0.5f;
-      // 成分に属する小クラスターから外接半径を取る
-      for (int a = 0; a < activeCount; ++a) {
-        const int root = uf.find(a);
-        const int cid = rootToComponent[root];
-        if (cid != c) {
-          continue;
-        }
-        const auto &sc = smallClusters[activeIndices[a]];
-        const float dist = glm::length(sc.center - compCenter[c]);
-        r = glm::max(r, dist + glm::max(sc.radius, 0.5f));
-      }
-
-      // 大クラスターは“群れの中心”として使うので、極端にデカい値は安全側にクランプ
-      // （追跡が暴れていた場合でも boid が無限遠の中心を追わないようにする）
-      compRadius[c] = glm::clamp(r, 1.0f, glm::max(params.cohesionRange * 6.0f, 60.0f));
-    }
-
     // 既存 school とのマッチング（近い中心へ割り当て）
     bool schoolUsed[64];
     for (int i = 0; i < static_cast<int>(schools.size()) && i < 64; ++i) {
@@ -2191,15 +2163,7 @@ void BoidSimulation::updateSpeciesSchoolClusters(float dt) {
     }
 
     for (int c = 0; c < componentCount; ++c) {
-      // ノイズ成分を弾く：単独/疎な成分は school へ昇格させない。
-      const bool weakSingleton = compMembers[c] <= 1 && compWeight[c] < 240.0f;
-      const bool looseComponent =
-          compMembers[c] < 3 &&
-          compRadius[c] > glm::max(params.cohesionRange * 1.35f, 40.0f);
-      if (weakSingleton || looseComponent) {
-        continue;
-      }
-
+      const ConnectedSchool &component = components[c];
       int best = -1;
       float bestDistSq = std::numeric_limits<float>::max();
 
@@ -2208,10 +2172,10 @@ void BoidSimulation::updateSpeciesSchoolClusters(float dt) {
         if (!school.active || schoolUsed[s]) {
           continue;
         }
-        const glm::vec3 diff = compCenter[c] - school.center;
+        const glm::vec3 diff = component.center - school.center;
         const float distSq = glm::dot(diff, diff);
         // 半径ベースで「同一群れ」とみなす許容距離を決める
-        const float match = glm::clamp((compRadius[c] + school.radius) * 0.85f, 2.0f, 600.0f);
+        const float match = glm::clamp((component.radius + school.radius) * 0.85f, 2.0f, 600.0f);
         if (distSq > match * match) {
           continue;
         }
@@ -2224,14 +2188,14 @@ void BoidSimulation::updateSpeciesSchoolClusters(float dt) {
       const float referenceHitAlpha = glm::clamp(
           kReferenceBaseAlpha *
               (0.35f + 0.10f * static_cast<float>(
-                                   glm::clamp(compMembers[c], 1, 8))),
+                                   glm::clamp(component.cellCount, 1, 8))),
           0.03f, 0.35f);
       if (best >= 0) {
         auto &school = schools[best];
         schoolUsed[best] = true;
         const float componentReliability = glm::clamp(
-          0.16f * static_cast<float>(glm::clamp(compMembers[c], 1, 6)) +
-            0.0007f * compWeight[c],
+          0.16f * static_cast<float>(glm::clamp(component.cellCount, 1, 6)) +
+            0.0007f * component.weight,
           0.0f, 1.0f);
         const float referenceConfidenceAlpha = glm::clamp(
             kReferenceBaseAlpha * kSchoolConfidenceRiseScale, 0.03f, 0.10f);
@@ -2245,12 +2209,12 @@ void BoidSimulation::updateSpeciesSchoolClusters(float dt) {
         const float referenceCenterAlpha =
             glm::max(referenceHitAlpha * centerAcceptance, 0.008f);
         glm::vec3 nextCenter = glm::mix(
-          school.center, compCenter[c],
+          school.center, component.center,
           alphaForElapsed(referenceCenterAlpha, safeDt));
         const glm::vec3 centerDelta = nextCenter - previousCenter;
         const float centerDeltaLen2 = glm::dot(centerDelta, centerDelta);
         const float maxCenterStep = glm::max(
-          compRadius[c] * kSchoolCenterMaxStepRadiusScale *
+          component.radius * kSchoolCenterMaxStepRadiusScale *
             glm::mix(0.35f, 1.0f, centerAcceptance),
           glm::max(params.maxSpeed, 0.05f) * safeDt *
             kSchoolCenterMaxStepSpeedScale *
@@ -2262,22 +2226,22 @@ void BoidSimulation::updateSpeciesSchoolClusters(float dt) {
         school.center = nextCenter;
 
         school.avgVelocity = glm::mix(
-            school.avgVelocity, compVel[c], alphaForElapsed(0.10f, safeDt));
+            school.avgVelocity, component.velocity, alphaForElapsed(0.10f, safeDt));
         school.radius = glm::mix(
-            school.radius, compRadius[c], alphaForElapsed(0.14f, safeDt));
+            school.radius, component.radius, alphaForElapsed(0.14f, safeDt));
         school.weight = glm::mix(
-            school.weight, compWeight[c], alphaForElapsed(0.12f, safeDt));
+            school.weight, component.weight, alphaForElapsed(0.12f, safeDt));
         school.lastUpdateTimeSeconds = simulationTimeSeconds_;
         school.active = true;
       } else {
         // 新規 school 作成 or 弱いものと置換
         BoidSimulation::SpeciesSchoolCluster school;
-        school.center = compCenter[c];
-        school.avgVelocity = compVel[c];
-        school.radius = compRadius[c];
-        school.weight = compWeight[c];
+        school.center = component.center;
+        school.avgVelocity = component.velocity;
+        school.radius = component.radius;
+        school.weight = component.weight;
         school.trackingConfidence = glm::clamp(
-          0.08f + 0.12f * static_cast<float>(glm::clamp(compMembers[c], 1, 4)),
+          0.08f + 0.12f * static_cast<float>(glm::clamp(component.cellCount, 1, 4)),
           0.0f, 0.45f);
         school.lastUpdateTimeSeconds = simulationTimeSeconds_;
         school.active = true;
@@ -2306,8 +2270,8 @@ void BoidSimulation::updateSpeciesSchoolClusters(float dt) {
           if (replaceAllowed) {
             school.center = schools[weakest].center;
             school.avgVelocity = glm::vec3(0.0f);
-            school.radius = glm::mix(schools[weakest].radius, compRadius[c], 0.10f);
-            school.weight = glm::mix(schools[weakest].weight, compWeight[c], 0.10f);
+            school.radius = glm::mix(schools[weakest].radius, component.radius, 0.10f);
+            school.weight = glm::mix(schools[weakest].weight, component.weight, 0.10f);
             school.trackingConfidence = 0.08f;
             schools[weakest] = school;
           }
