@@ -19,6 +19,7 @@
 #include <glm/gtx/quaternion.hpp>
 #include <glm/gtx/rotate_vector.hpp>
 #include <glm/gtx/string_cast.hpp>
+#include <iterator>
 #include <limits>
 #include <stack>
 #include <thread>
@@ -383,57 +384,81 @@ struct SchoolMassCell {
 };
 // 葉ごとに走査するので、ある種から見た仲間と避ける相手をあらかじめ分けておく。
 struct VisibleSchoolMass {
-  // どちらも x 順。見える範囲だけを走査する
+  // どれも x 順。見える範囲だけを走査する
   std::vector<SchoolMassCell> own;
+  std::vector<SchoolMassCell> ownFar; // 遠くまで見渡すための粗い格子
   float ownWeight = 0.0f; // 同じ種の合計の匹数
   std::vector<SchoolMassCell> avoided;
 };
 static std::vector<VisibleSchoolMass> visibleSchoolMass; // 添字は種
 
-static void
-collectSchoolMass(const std::vector<SpatialGroup> &groups,
-                  const std::vector<SpeciesParams> &speciesParams) {
-  static std::vector<SchoolMassCell> schoolMassCells;
+// 同じ種で同じ格子にあるものを、重心と個体数にまとめて x 順に並べる。
+static void mergeByCell(const std::vector<SchoolMassCell> &parts,
+                        float cellSize, std::vector<SchoolMassCell> &cells) {
   static std::unordered_map<uint64_t, std::size_t> cellIndices;
-  constexpr float kCellSize = 1.0f;
-  schoolMassCells.clear();
+  cells.clear();
   cellIndices.clear();
-  for (const SpatialGroup &group : groups) {
-    const glm::ivec3 cell = glm::ivec3(glm::floor(group.center / kCellSize));
+  for (const SchoolMassCell &part : parts) {
+    const glm::ivec3 cell = glm::ivec3(glm::floor(part.center / cellSize));
     const auto pack = [](int value) {
       return static_cast<uint64_t>(value) & 0xffffu;
     };
-    const uint64_t key = (static_cast<uint64_t>(group.speciesId) << 48) |
+    const uint64_t key = (static_cast<uint64_t>(part.speciesId) << 48) |
                          (pack(cell.x) << 32) | (pack(cell.y) << 16) |
                          pack(cell.z);
-    const auto [it, inserted] =
-        cellIndices.try_emplace(key, schoolMassCells.size());
+    const auto [it, inserted] = cellIndices.try_emplace(key, cells.size());
     if (inserted) {
-      schoolMassCells.push_back({group.speciesId, 0.0f, glm::vec3(0.0f)});
+      cells.push_back({part.speciesId, 0.0f, glm::vec3(0.0f)});
     }
-    SchoolMassCell &mass = schoolMassCells[it->second];
-    const float count = static_cast<float>(group.count);
-    mass.weight += count;
-    mass.center += (group.center - mass.center) * (count / mass.weight);
+    SchoolMassCell &mass = cells[it->second];
+    mass.weight += part.weight;
+    mass.center += (part.center - mass.center) * (part.weight / mass.weight);
   }
-
-  std::sort(schoolMassCells.begin(), schoolMassCells.end(),
+  std::sort(cells.begin(), cells.end(),
             [](const SchoolMassCell &a, const SchoolMassCell &b) {
               return a.center.x < b.center.x;
             });
+}
+
+static void
+collectSchoolMass(const std::vector<SpatialGroup> &groups,
+                  const std::vector<SpeciesParams> &speciesParams) {
+  static std::vector<SchoolMassCell> parts, cells, largeCells, farCells;
+  parts.clear();
+  float total = 0.0f;
+  for (const SpatialGroup &group : groups) {
+    parts.push_back(
+        {group.speciesId, static_cast<float>(group.count), group.center});
+    total += static_cast<float>(group.count);
+  }
+  mergeByCell(parts, 1.0f, cells);
+  mergeByCell(cells, 2.0f, largeCells);
+  mergeByCell(largeCells, 4.0f, farCells);
+  // 個体数が多いと群れも大きいので、粗い格子で見ても形は変わらない。走査を減らす。
+  constexpr float kLargeSchool = 30000.0f;
+  const std::vector<SchoolMassCell> &ownCells =
+      total > kLargeSchool ? largeCells : cells;
+
   visibleSchoolMass.resize(speciesParams.size());
   for (std::size_t sid = 0; sid < visibleSchoolMass.size(); ++sid) {
     VisibleSchoolMass &visible = visibleSchoolMass[sid];
+    const auto isOwn = [&](const SchoolMassCell &mass) {
+      return mass.speciesId == static_cast<int>(sid);
+    };
     visible.own.clear();
+    std::copy_if(ownCells.begin(), ownCells.end(),
+                 std::back_inserter(visible.own), isOwn);
+    visible.ownFar.clear();
+    std::copy_if(farCells.begin(), farCells.end(),
+                 std::back_inserter(visible.ownFar), isOwn);
     visible.ownWeight = 0.0f;
+    for (const SchoolMassCell &mass : visible.ownFar) {
+      visible.ownWeight += mass.weight;
+    }
     visible.avoided.clear();
-    for (const SchoolMassCell &mass : schoolMassCells) {
-      if (mass.speciesId == static_cast<int>(sid)) {
-        visible.own.push_back(mass);
-        visible.ownWeight += mass.weight;
-      } else if (!speciesParams[sid].isPredator &&
-                 !speciesParams[mass.speciesId].isPredator) {
-        // 捕食者との関係は脅威と追跡で扱う。
+    if (speciesParams[sid].isPredator) continue; // 捕食者との関係は脅威と追跡で扱う
+    for (const SchoolMassCell &mass : cells) {
+      if (!isOwn(mass) && !speciesParams[mass.speciesId].isPredator) {
         visible.avoided.push_back(mass);
       }
     }
@@ -496,10 +521,10 @@ static Companions lookAround(const SpatialGroup &group, float nearRange,
   glm::vec3 offsets(0.0f);
   float weightSum = 0.0f;
   float seenWeight = 0.0f;
-  const auto lookWithin = [&](float range) {
+  const auto lookWithin = [&](const std::vector<SchoolMassCell> &cells, float range) {
     direction = offsets = glm::vec3(0.0f);
     weightSum = seenWeight = 0.0f;
-    visitNear(visible.own, group.center.x, range, [&](const SchoolMassCell &mass) {
+    visitNear(cells, group.center.x, range, [&](const SchoolMassCell &mass) {
       const glm::vec3 offset = mass.center - group.center;
       const float distanceSq = glm::length2(offset);
       if (distanceSq >= range * range) return;
@@ -514,7 +539,7 @@ static Companions lookAround(const SpatialGroup &group, float nearRange,
       direction += offset * (weight / glm::max(distance, 0.5f));
     });
   };
-  lookWithin(nearRange);
+  lookWithin(visible.own, nearRange);
   const float longing =
       1.0f - glm::smoothstep(0.5f * enough, enough, seenWeight);
   const float oneSided =
@@ -528,14 +553,14 @@ static Companions lookAround(const SpatialGroup &group, float nearRange,
   if (sightRange > nearRange &&
       (isolation > 0.0f ||
        nearWeight < kStableShare * glm::min(visible.ownWeight, enough))) {
-    lookWithin(sightRange);
+    lookWithin(visible.ownFar, sightRange);
     isolation = glm::max(
         isolation, 1.0f - glm::smoothstep(kTinyShare, kStableShare,
                                           nearWeight / glm::min(seenWeight, enough)));
   }
   if (isolation <= 0.0f && anxiety > 0.05f) {
     // 怖い思いをした魚は、一緒に逃げた数匹では安心せず、周りの大きな群れを探す。
-    lookWithin(glm::min(2.5f * nearRange, sightRange));
+    lookWithin(visible.own, glm::min(2.5f * nearRange, sightRange));
   }
   if (weightSum <= 1e-6f) {
     return {glm::vec3(0.0f), isolation, group.center, longing, oneSided, avoidance};
